@@ -1,0 +1,44 @@
+name: Rilis plugin
+
+# Jalan otomatis setiap kali tag versi di-push, contoh: git tag v1.7.1 && git push origin v1.7.1
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cek versi di header plugin sama dengan tag
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          HEADER=$(grep -m1 -E '^\s*\*\s*Version:' shopee-auto-linker.php | sed -E 's/.*Version:\s*//' | tr -d '[:space:]')
+          echo "Tag: $TAG | Header: $HEADER"
+          if [ "$TAG" != "$HEADER" ]; then
+            echo "::error::Versi di shopee-auto-linker.php ($HEADER) tidak sama dengan tag ($TAG). Samakan dulu, lalu buat tag ulang."
+            exit 1
+          fi
+
+      - name: Cek sintaks PHP
+        run: find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
+
+      - name: Buat shopee-auto-linker.zip
+        run: |
+          mkdir -p build/shopee-auto-linker
+          rsync -a ./ build/shopee-auto-linker/ \
+            --exclude '.git' --exclude '.github' --exclude 'build' \
+            --exclude '.gitignore' --exclude 'README.md' --exclude 'tests'
+          cd build && zip -rq shopee-auto-linker.zip shopee-auto-linker
+          unzip -l shopee-auto-linker.zip
+
+      - name: Terbitkan Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/shopee-auto-linker.zip
+          generate_release_notes: true
