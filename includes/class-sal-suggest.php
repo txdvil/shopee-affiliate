@@ -27,9 +27,26 @@ final class SAL_Suggest {
 		add_action( 'wp_ajax_sal_suggest_scan', array( __CLASS__, 'ajax_scan' ) );
 		add_action( 'wp_ajax_sal_suggest_ignore', array( __CLASS__, 'ajax_ignore' ) );
 		add_action( 'wp_ajax_sal_suggest_ai', array( __CLASS__, 'ajax_ai' ) );
+		add_action( 'admin_post_sal_suggest_settings', array( __CLASS__, 'save_settings' ) );
+	}
+
+	public static function save_settings() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( 'Tidak diizinkan.' );
+		}
+		check_admin_referer( 'sal_suggest_settings' );
+		$in = wp_unslash( $_POST );
+		update_option( 'sal_suggest_settings', array(
+			'brands'        => isset( $in['brands'] ) ? sanitize_textarea_field( $in['brands'] ) : '',
+			'triggers'      => isset( $in['triggers'] ) ? sanitize_textarea_field( $in['triggers'] ) : '',
+			'require_model' => empty( $in['require_model'] ) ? 0 : 1,
+		), false );
+		wp_safe_redirect( admin_url( 'admin.php?page=' . self::SLUG . '&cfg=1' ) );
+		exit;
 	}
 
 	public static function uninstall() {
+		delete_option( 'sal_suggest_settings' );
 		delete_option( self::OPT_CACHE );
 		delete_option( self::OPT_IGNORE );
 		wp_clear_scheduled_hook( self::CRON );
@@ -172,31 +189,28 @@ final class SAL_Suggest {
 	/* Deteksi nama produk                                                */
 	/* ------------------------------------------------------------------ */
 
-	/** Merek & seri yang umum di konten gadget Indonesia. Bisa ditambah lewat filter. */
+	/** Daftar merek sesuai profil website (bisa diatur di halaman Saran Produk, atau lewat filter). */
 	public static function brands() {
-		$b = array(
-			// HP & tablet
-			'Samsung Galaxy', 'Galaxy', 'Samsung', 'Xiaomi', 'Redmi', 'POCO', 'Realme', 'OPPO', 'Reno', 'vivo', 'iQOO',
-			'Infinix', 'Tecno', 'itel', 'Nubia', 'RedMagic', 'Red Magic', 'ASUS', 'ROG Phone', 'Zenfone', 'iPhone', 'iPad',
-			'Huawei', 'Honor', 'Motorola', 'Moto', 'Nothing Phone', 'OnePlus', 'Pixel', 'Google Pixel', 'Xperia', 'Nokia',
-			'Lenovo', 'Legion', 'Advan', 'Axioo', 'Hisense', 'MatePad', 'Galaxy Tab', 'Xiaomi Pad', 'Redmi Pad',
-			// laptop
-			'MacBook', 'Acer', 'Aspire', 'Nitro', 'Predator', 'Swift', 'Vivobook', 'Zenbook', 'TUF', 'ThinkPad', 'IdeaPad',
-			'Yoga', 'Victus', 'Pavilion', 'Dell', 'Inspiron', 'MSI', 'Surface',
-			// audio
-			'AirPods', 'Galaxy Buds', 'Redmi Buds', 'Soundcore', 'Anker', 'JBL', 'Sony', 'Edifier', 'QCY', 'Haylou', 'Tozo',
-			'Baseus', 'Sennheiser', 'FiiO', 'Snowsky', 'Moondrop', 'KZ', 'CCA', 'Tangzu', 'Truthear', 'Simgot', 'Kiip',
-			// wearable
-			'Apple Watch', 'Galaxy Watch', 'Xiaomi Band', 'Mi Band', 'Redmi Watch', 'Huawei Band', 'Huawei Watch', 'Garmin',
-			'Forerunner', 'Amazfit', 'Huami',
-			// aksesori & charging
-			'Ugreen', 'Vivan', 'Robot', 'Aukey', 'Remax', 'USAMS', 'Orico', 'Vinko', 'Xundd', 'Spigen', 'Belkin', 'Satechi',
-			'Sandisk', 'Kingston', 'Lexar', 'WD', 'Seagate', 'TP-Link', 'Mercusys', 'Uneed',
-			// gaming & kamera
-			'GameSir', '8BitDo', 'Nintendo Switch', 'PlayStation', 'PS5', 'Steam Deck', 'Logitech', 'Rexus', 'Fantech', 'Razer',
-			'SteelSeries', 'DJI', 'Osmo', 'Insta360', 'GoPro', 'Canon', 'Nikon', 'Fujifilm', 'Lumix',
-		);
-		return apply_filters( 'sal_suggest_brands', $b );
+		return apply_filters( 'sal_suggest_brands', SAL_Niche::suggest_settings()['brands'] );
+	}
+
+	/** Kata pemicu: produk ditulis "pemicu + Nama" (album PERFECT STORM, sunscreen Biore UV). */
+	public static function triggers() {
+		return apply_filters( 'sal_suggest_triggers', SAL_Niche::suggest_settings()['triggers'] );
+	}
+
+	/** Kata yang menandai akhir nama produk (bukan bagian nama). */
+	private static function stop_re() {
+		return 'Terbaru|Murah|Mahal|Harga|Baru|Resmi|Rilis|Indonesia|Termurah|Terbaik|Terlaris|Spesifikasi|Review|Vs|Dan|Atau|Untuk|Dengan|Seri|Series|Official|Store|Original|Ori|Asli|Garansi|Ini|Itu|Yang|Di|Ke|Dari|Juga|Bisa|Ada|Adalah|Sangat|Paling|Populer|Favorit|Wajib|Keren|Lucu|Unik|Langka|Lengkap|Cantik|Enak|Viral|Hits|Kini|Akan|Sudah|Jadi|Cara|Tips|Daftar|Fakta|Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember|Senin|Selasa|Rabu|Kamis|Jumat|Sabtu|Minggu';
+	}
+
+	private static function alt_re( array $words ) {
+		usort( $words, static function ( $a, $b ) {
+			return strlen( $b ) - strlen( $a );
+		} );
+		return implode( '|', array_map( static function ( $w ) {
+			return str_replace( '\ ', '\s+', preg_quote( $w, '/' ) );
+		}, $words ) );
 	}
 
 	/** Token yang wajar muncul di nama model setelah merek. */
@@ -207,34 +221,69 @@ final class SAL_Suggest {
 	/**
 	 * Cari kandidat nama produk dalam teks.
 	 *
+	 * Mode merek: "Merek [Seri] Model" (Galaxy A57, Tecno Pova 8, Royce Nama Chocolate).
+	 * Mode pemicu: "pemicu Nama" (album PERFECT STORM, lightstick TXT).
+	 *
 	 * @return string[] Nama-nama mentah (belum digabung).
 	 */
-	public static function extract( $text, $brand_re ) {
-		$tok = self::model_token_re();
-		// Merek + 1–4 token model; minimal satu token mengandung angka (dicek setelahnya).
-		// Satu kata seri opsional setelah merek (Pova, Nexode, Forerunner, Hot, Narzo...), huruf awal kapital.
-		$stop   = 'Terbaru|Murah|Harga|Baru|Resmi|Rilis|Indonesia|Termurah|Terbaik|Spesifikasi|Review|Vs|Dan|Atau|Untuk|Dengan|Seri|Series|Official|Store|Original|Ori|Garansi';
-		$series = '(?:\s+(?!(?:' . $stop . ')\b)[A-Z][A-Za-z]{1,11})?';
-		$re     = '/(?<![\p{L}\p{N}])((?i:' . $brand_re . ')' . $series . ')((?:[\s\-]+(?i:' . $tok . ')){1,4})(?![\p{L}\p{N}])/u';
-		if ( ! preg_match_all( $re, $text, $m, PREG_SET_ORDER ) ) {
-			return array();
+	public static function extract( $text, $brand_re, $require_model = true, $trigger_re = '' ) {
+		$stop  = self::stop_re();
+		$cap   = '(?!(?:' . $stop . ')\b)(?:[A-Z][\p{L}\'’]{0,15}|\d[\p{L}\d+]*)';
+		$tok   = $require_model ? '(?i:' . self::model_token_re() . ')' : '(?:(?i:' . self::model_token_re() . ')|' . $cap . ')';
+		$out   = array();
+		$spans = array();
+
+		if ( '' !== $brand_re ) {
+			// Satu kata seri opsional setelah merek (Pova, Nexode, Forerunner, Hot, Narzo...), huruf awal kapital.
+			$series = '(?:\s+(?!(?:' . $stop . ')\b)[A-Z][A-Za-z]{1,11})?';
+			$min    = $require_model ? 1 : 0; // non-gadget: merek dua kata boleh berdiri sendiri (Tokyo Banana)
+			$re     = '/(?<![\p{L}\p{N}])((?i:' . $brand_re . ')' . $series . ')((?:[\s\-]+' . $tok . '){' . $min . ',4})(?![\p{L}\p{N}])/u';
+			if ( preg_match_all( $re, $text, $m, PREG_SET_ORDER | PREG_OFFSET_CAPTURE ) ) {
+				foreach ( $m as $hit ) {
+					$name  = trim( preg_replace( '/\s+/u', ' ', $hit[0][0] ) );
+					$model = preg_replace( '/\b[45]G\b/i', '', $hit[2][0] );
+					// Gadget: wajib ada nomor model selain 5G/4G ("Galaxy Pro" atau "Redmi 5G" terlalu umum).
+					if ( $require_model && ! preg_match( '/\d/', $model ) ) {
+						continue;
+					}
+					// Tanpa nama/model: hanya diterima bila mereknya sendiri minimal dua kata.
+					if ( '' === trim( $hit[2][0] ) && ! preg_match( '/\s/u', trim( $hit[1][0] ) ) ) {
+						continue;
+					}
+					// Hanya tahun ("Galaxy 2026", "Xiaomi 2025") bukan nama produk.
+					if ( preg_match( '/^[\s\-]*(19|20)\d\d[\s\-]*$/', $model ) ) {
+						continue;
+					}
+					if ( mb_strlen( $name, 'UTF-8' ) < 4 || mb_strlen( $name, 'UTF-8' ) > 60 ) {
+						continue;
+					}
+					$out[]   = $name;
+					$spans[] = array( $hit[0][1], $hit[0][1] + strlen( $hit[0][0] ) );
+				}
+			}
 		}
-		$out = array();
-		foreach ( $m as $hit ) {
-			$name = trim( preg_replace( '/\s+/u', ' ', $hit[0] ) );
-			// Wajib ada nomor model selain 5G/4G ("Galaxy Pro" atau "Redmi 5G" terlalu umum).
-			$model = preg_replace( '/\b[45]G\b/i', '', $hit[2] );
-			if ( ! preg_match( '/\d/', $model ) ) {
-				continue;
+
+		if ( '' !== $trigger_re ) {
+			$re = '/(?<![\p{L}\p{N}])(?i:' . $trigger_re . ')((?:[\s\-]+' . $cap . '){1,4})(?![\p{L}\p{N}])/u';
+			if ( preg_match_all( $re, $text, $m, PREG_SET_ORDER | PREG_OFFSET_CAPTURE ) ) {
+				foreach ( $m as $hit ) {
+					$st = $hit[0][1];
+					$en = $st + strlen( $hit[0][0] );
+					// Sudah tertangkap mode merek (sunscreen Biore UV -> "Biore UV"): lewati.
+					foreach ( $spans as $sp ) {
+						if ( $st < $sp[1] && $en > $sp[0] ) {
+							continue 2;
+						}
+					}
+					if ( preg_match( '/^[\s\-]*(19|20)\d\d[\s\-]*$/', $hit[1][0] ) ) {
+						continue;
+					}
+					$name = trim( preg_replace( '/\s+/u', ' ', $hit[0][0] ) );
+					if ( mb_strlen( $name, 'UTF-8' ) <= 60 ) {
+						$out[] = $name;
+					}
+				}
 			}
-			// Hanya tahun ("Galaxy 2026", "Xiaomi 2025") bukan nama produk.
-			if ( preg_match( '/^[\s\-]*(19|20)\d\d[\s\-]*$/', $model ) ) {
-				continue;
-			}
-			if ( mb_strlen( $name, 'UTF-8' ) < 4 || mb_strlen( $name, 'UTF-8' ) > 60 ) {
-				continue;
-			}
-			$out[] = $name;
 		}
 		return $out;
 	}
@@ -264,13 +313,9 @@ final class SAL_Suggest {
 	 * @return array{items:array,posts:int,time:string}
 	 */
 	public static function scan( $limit ) {
-		$brands = self::brands();
-		usort( $brands, static function ( $a, $b ) {
-			return strlen( $b ) - strlen( $a );
-		} );
-		$brand_re = implode( '|', array_map( static function ( $b ) {
-			return str_replace( '\ ', '\s+', preg_quote( $b, '/' ) );
-		}, $brands ) );
+		$cfg        = SAL_Niche::suggest_settings();
+		$brand_re   = self::alt_re( (array) self::brands() );
+		$trigger_re = self::alt_re( (array) self::triggers() );
 
 		$post_types = (array) SAL_Plugin::settings()['post_types'];
 		$ids        = get_posts( array(
@@ -290,7 +335,7 @@ final class SAL_Suggest {
 			$p    = get_post( $pid );
 			$text = $p->post_title . "\n" . wp_strip_all_tags( strip_shortcodes( $p->post_content ) );
 			$text = html_entity_decode( $text, ENT_QUOTES, 'UTF-8' );
-			foreach ( self::extract( $text, $brand_re ) as $name ) {
+			foreach ( self::extract( $text, $brand_re, $cfg['require_model'], $trigger_re ) as $name ) {
 				$k = self::norm( $name );
 				if ( isset( $existing[ $k ] ) ) {
 					continue;
@@ -389,15 +434,15 @@ final class SAL_Suggest {
 			$titles[] = get_the_title( $pid );
 		}
 
-		$prompt = "Kamu membantu website review gadget Indonesia memilih produk yang layak diberi link affiliate Shopee.\n\n"
+		$prompt = "Kamu membantu " . SAL_Niche::about() . " memilih produk yang layak diberi link affiliate Shopee.\n\n"
 			. "Berikut kandidat nama produk hasil pemindaian otomatis artikel (format: kunci | nama | jumlah sebutan):\n" . implode( "\n", $lines ) . "\n\n"
 			. "Judul artikel terbaru:\n- " . implode( "\n- ", $titles ) . "\n\n"
 			. "Tugas:\n"
-			. "1. Buang kandidat yang bukan produk yang bisa dibeli (misal nama chipset seperti Snapdragon 8 Gen 3, versi software, atau potongan nama yang tidak jelas).\n"
+			. "1. Buang kandidat yang bukan produk yang bisa dibeli (misal nama chipset, nama tempat, nama acara atau orang, versi software, atau potongan nama yang tidak jelas).\n"
 			. "2. Rapikan penulisan nama produk sesuai nama resminya.\n"
-			. "3. Beri kategori singkat (HP, TWS, Smartwatch, Charger, Powerbank, Laptop, Aksesori, dll).\n"
+			. "3. Beri kategori singkat sesuai jenis produknya (misal HP, TWS, Charger, Snack, Skincare, Album, Lightstick, Perlengkapan travel).\n"
 			. "4. Nilai potensi 1-3 (3 = sangat mungkin dicari dan dibeli di Shopee Indonesia).\n"
-			. "5. Dari judul artikel, tambahkan maksimal 15 produk yang jelas disebut tapi tidak ada di daftar kandidat (key isi dengan \"new\").\n\n"
+			. "5. Dari judul artikel, tambahkan maksimal 15 produk yang jelas disebut atau sangat relevan untuk dibeli pembaca artikel itu tapi tidak ada di daftar kandidat (key isi dengan \"new\"). Untuk website yang jarang menyebut merek, sarankan produk spesifik yang wajar dicari di Shopee terkait topik artikel.\n\n"
 			. "Balas HANYA JSON: {\"items\":[{\"key\":\"kunci asli atau new\",\"name\":\"nama rapi\",\"category\":\"...\",\"potential\":1}]}";
 
 		$res = SAL_AI::call_ai( $prompt, 6000, SAL_AI::settings() );
@@ -502,6 +547,29 @@ final class SAL_Suggest {
 				<label style="margin-left:auto"><input type="checkbox" id="sal-s-showign"> Tampilkan yang diabaikan</label>
 				<span id="sal-s-status" style="width:100%;color:#646970"></span>
 			</div>
+
+			<?php
+			$cfg    = SAL_Niche::suggest_settings();
+			$custom = $cfg['custom'];
+			$preset = SAL_Niche::preset();
+			?>
+			<?php if ( ! empty( $_GET['cfg'] ) ) : ?><div class="notice notice-success is-dismissible"><p>Pengaturan deteksi disimpan. Klik <strong>Pindai artikel</strong> untuk memakai pengaturan baru.</p></div><?php endif; ?>
+			<details style="background:#fff;border:1px solid #dcdcde;border-radius:6px;padding:10px 14px;margin:0 0 12px">
+				<summary style="cursor:pointer"><strong>Pengaturan deteksi</strong> · profil <?php echo esc_html( $preset['label'] ); ?> · <?php echo (int) count( $cfg['brands'] ); ?> merek, <?php echo (int) count( $cfg['triggers'] ); ?> kata pemicu<?php echo $cfg['require_model'] ? ', wajib nomor model' : ''; ?></summary>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-top:10px">
+					<?php wp_nonce_field( 'sal_suggest_settings' ); ?>
+					<input type="hidden" name="action" value="sal_suggest_settings">
+					<p><label for="sal-s-brands"><strong>Merek</strong> (satu per baris). Mendeteksi pola <em>Merek + Nama/Model</em>, misalnya "Royce Nama Chocolate" atau "Galaxy A57".</label>
+						<textarea id="sal-s-brands" name="brands" rows="5" class="large-text code" placeholder="Kosong = bawaan profil (<?php echo (int) count( $preset['brands'] ); ?> merek)"><?php echo esc_textarea( isset( $custom['brands'] ) ? $custom['brands'] : '' ); ?></textarea>
+						<a href="#" class="sal-fill" data-t="sal-s-brands" data-v="<?php echo esc_attr( implode( "\n", $preset['brands'] ) ); ?>">Isi dari bawaan untuk diedit</a></p>
+					<p><label for="sal-s-trig"><strong>Kata pemicu</strong> (satu per baris). Mendeteksi pola <em>pemicu + Nama berhuruf kapital</em>, misalnya "album PERFECT STORM" atau "lightstick TXT".</label>
+						<textarea id="sal-s-trig" name="triggers" rows="4" class="large-text code" placeholder="Kosong = bawaan profil (<?php echo (int) count( $preset['triggers'] ); ?> kata)"><?php echo esc_textarea( isset( $custom['triggers'] ) ? $custom['triggers'] : '' ); ?></textarea>
+						<a href="#" class="sal-fill" data-t="sal-s-trig" data-v="<?php echo esc_attr( implode( "\n", $preset['triggers'] ) ); ?>">Isi dari bawaan untuk diedit</a></p>
+					<p><label><input type="checkbox" name="require_model" value="1" <?php checked( $cfg['require_model'] ); ?>> Wajib ada nomor model (cocok untuk gadget; matikan untuk snack, kosmetik, merchandise, dll.)</label></p>
+					<?php submit_button( 'Simpan pengaturan deteksi', 'secondary', 'submit', false ); ?>
+				</form>
+			</details>
+			<script>document.querySelectorAll('.sal-fill').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();document.getElementById(a.dataset.t).value=a.dataset.v.replace(/\\n/g,"\n");});});</script>
 
 			<table class="widefat striped sal-s-table" id="sal-s-table" style="display:none">
 				<thead><tr><th>Produk</th><th style="width:90px">Disebut</th><th style="width:90px">Artikel</th><th style="width:330px">Aksi</th></tr></thead>

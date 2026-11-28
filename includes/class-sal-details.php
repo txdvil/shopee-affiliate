@@ -115,11 +115,19 @@ final class SAL_Details {
 	/* Bookmarklet                                                        */
 	/* ------------------------------------------------------------------ */
 
+	/** Tag bawaan dari nama domain: gwigwi.com -> gwigwiweb, ryokotomo.com -> ryokotomoweb. */
+	public static function default_tag() {
+		$host = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
+		$host = preg_replace( '/^www\./', '', $host );
+		$name = preg_replace( '/[^a-z0-9]/', '', explode( '.', $host )[0] );
+		return substr( $name ? $name . 'web' : 'web', 0, 50 );
+	}
+
 	public static function bm_settings() {
 		$o = get_option( 'sal_bm_settings', array() );
 		return wp_parse_args( is_array( $o ) ? $o : array(), array(
 			'portal' => 'https://affiliate.shopee.co.id/offer/custom_link',
-			'tag'    => 'gwigwiweb',
+			'tag'    => self::default_tag(),
 		) );
 	}
 

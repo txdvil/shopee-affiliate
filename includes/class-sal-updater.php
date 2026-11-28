@@ -416,14 +416,15 @@ final class SAL_Updater {
 			<h2>Update instan dari GitHub</h2>
 			<?php if ( ! empty( $_GET['secret'] ) ) : ?><div class="notice notice-warning inline"><p>Secret baru dibuat. <strong>Perbarui juga secret <code>WP_UPDATE_SECRET</code> di GitHub</strong>, kalau tidak webhook akan ditolak.</p></div><?php endif; ?>
 			<p>Tanpa ini, WordPress tetap menemukan update sendiri dalam beberapa jam. Dengan ini, setiap kali GitHub menerbitkan rilis, situs langsung diberi tahu, dan update langsung terpasang kalau <em>pembaruan otomatis</em> aktif.</p>
+			<p><strong>Satu plugin, banyak website:</strong> semua website yang memakai plugin ini memakai satu secret GitHub bernama <code>WP_UPDATE_TARGETS</code>, berisi satu baris per website.</p>
 			<ol>
-				<li>Buka repo di GitHub → <strong>Settings</strong> → <strong>Secrets and variables</strong> → <strong>Actions</strong> → <strong>New repository secret</strong>.</li>
-				<li>Buat secret <code>WP_UPDATE_URL</code> dengan isi:<br>
-					<input type="text" readonly class="large-text code" value="<?php echo esc_attr( self::webhook_url() ); ?>" onclick="this.select()"></li>
-				<li>Buat secret <code>WP_UPDATE_SECRET</code> dengan isi:<br>
-					<input type="text" readonly class="large-text code" value="<?php echo esc_attr( $s['secret'] ); ?>" onclick="this.select()">
-					<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=sal_updater_secret' ), 'sal_updater_secret' ) ); ?>" onclick="return confirm('Buat secret baru? Secret lama di GitHub harus diganti juga.')" style="font-size:12px">buat secret baru</a></li>
+				<li>Salin baris milik website ini:<br>
+					<input type="text" readonly class="large-text code" value="<?php echo esc_attr( self::webhook_url() . ' ' . $s['secret'] ); ?>" onclick="this.select()">
+					<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=sal_updater_secret' ), 'sal_updater_secret' ) ); ?>" onclick="return confirm('Buat secret baru? Baris di GitHub harus diganti juga.')" style="font-size:12px">buat secret baru</a></li>
+				<li>Ulangi di website lain (misalnya ryokotomo.com dan todaykpop.com). Setiap website punya barisnya sendiri.</li>
+				<li>Di GitHub, buka repo → <strong>Settings</strong> → <strong>Secrets and variables</strong> → <strong>Actions</strong> → <strong>New repository secret</strong>. Beri nama <code>WP_UPDATE_TARGETS</code>, lalu tempel semua baris itu, satu website per baris.</li>
 			</ol>
+			<p class="description">Secret lama <code>WP_UPDATE_URL</code> dan <code>WP_UPDATE_SECRET</code> (untuk satu website) masih didukung.</p>
 			<p class="description">Webhook terakhir diterima:
 				<?php echo $hook ? esc_html( $hook['time'] . ' — versi ' . $hook['latest'] . ' (' . array( 'installing' => 'sedang dipasang', 'available' => 'tersedia, auto-update nonaktif', 'uptodate' => 'sudah terbaru' )[ $hook['result'] ] . ')' ) : 'belum pernah'; ?></p>
 

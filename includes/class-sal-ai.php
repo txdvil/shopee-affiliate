@@ -16,17 +16,18 @@ final class SAL_AI {
 	const SLUG    = 'shopee-auto-linker-ai';
 	const VERSION_ANTHROPIC = '2026-10-21';
 
+	/** Jenis artikel aktif (kode => nama), sesuai profil website. */
 	public static function types() {
-		return array(
-			'review'     => 'Review',
-			'listicle'   => 'Listicle (Top / daftar rekomendasi)',
-			'comparison' => 'Perbandingan (A vs B)',
-			'buying'     => 'Buying guide (panduan memilih)',
-			'evergreen'  => 'Evergreen article',
-			'tips'       => 'Tips & trik',
-			'tutorial'   => 'Tutorial / cara',
-			'news'       => 'Berita / info rilis & harga',
-		);
+		$out = array();
+		foreach ( SAL_Niche::types() as $code => $t ) {
+			$out[ $code ] = $t[0];
+		}
+		return $out;
+	}
+
+	private static function first_type() {
+		$t = array_keys( self::types() );
+		return $t ? $t[0] : 'review';
 	}
 
 	public static function init() {
@@ -52,7 +53,10 @@ final class SAL_AI {
 			'model'         => '',
 			'base_url'      => 'https://api.openai.com/v1',
 			'site_name'     => get_bloginfo( 'name' ),
-			'style'         => 'Santai, akrab, seperti ngobrol dengan teman yang paham gadget. Pakai bahasa Indonesia sehari-hari yang tetap rapi. Langsung ke inti, tanpa basa-basi.',
+			'style'         => '',
+			'niche'         => '',
+			'about'         => '',
+			'types_custom'  => '',
 			'words'         => 1200,
 			'product_box'   => 0,
 			'default_cat'   => 0,
@@ -85,6 +89,10 @@ final class SAL_AI {
 		if ( '' === $s['model'] ) {
 			$s['model'] = self::default_model( $s['provider'] );
 		}
+		$s['niche'] = SAL_Niche::current_key();
+		if ( '' === trim( (string) $s['style'] ) ) {
+			$s['style'] = SAL_Niche::preset( $s['niche'] )['style'];
+		}
 		return $s;
 	}
 
@@ -113,9 +121,13 @@ final class SAL_AI {
 			'base_url'    => isset( $in['base_url'] ) ? esc_url_raw( untrailingslashit( trim( $in['base_url'] ) ) ) : 'https://api.openai.com/v1',
 			'site_name'   => isset( $in['site_name'] ) ? sanitize_text_field( $in['site_name'] ) : '',
 			'style'       => isset( $in['style'] ) ? sanitize_textarea_field( $in['style'] ) : '',
+
 			'words'       => isset( $in['words'] ) ? max( 400, min( 4000, (int) $in['words'] ) ) : 1200,
 			'product_box' => empty( $in['product_box'] ) ? 0 : 1,
 			'default_cat' => isset( $in['default_cat'] ) ? (int) $in['default_cat'] : 0,
+			'niche'       => isset( $in['niche'] ) && isset( SAL_Niche::presets()[ $in['niche'] ] ) ? $in['niche'] : 'umum',
+			'about'       => isset( $in['about'] ) ? sanitize_textarea_field( $in['about'] ) : '',
+			'types_custom'=> isset( $in['types_custom'] ) ? sanitize_textarea_field( $in['types_custom'] ) : '',
 		);
 		update_option( self::OPT, $s, false );
 		wp_safe_redirect( add_query_arg( array( 'page' => self::SLUG, 'tab' => 'settings', 'saved' => 1 ), admin_url( 'admin.php' ) ) );
@@ -172,6 +184,35 @@ final class SAL_AI {
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 			<?php wp_nonce_field( 'sal_ai_save_settings' ); ?>
 			<input type="hidden" name="action" value="sal_ai_save_settings">
+			<h2>Tentang website ini</h2>
+			<p class="description">Menentukan cara AI menulis, jenis artikel yang tersedia, sumber riset, dan cara Saran Produk mendeteksi produk. Atur terpisah di setiap website.</p>
+			<table class="form-table" role="presentation">
+				<tr>
+					<th><label for="sal-niche">Jenis website</label></th>
+					<td>
+						<select name="niche" id="sal-niche">
+							<?php foreach ( SAL_Niche::presets() as $k => $p ) : ?>
+								<option value="<?php echo esc_attr( $k ); ?>" <?php selected( $s['niche'], $k ); ?>><?php echo esc_html( $p['label'] ); ?></option>
+							<?php endforeach; ?>
+						</select>
+					</td>
+				</tr>
+				<tr>
+					<th><label for="sal-about">Deskripsi website</label></th>
+					<td>
+						<textarea name="about" id="sal-about" rows="2" class="large-text" placeholder="<?php echo esc_attr( SAL_Niche::preset( $s['niche'] )['about'] ); ?>"><?php echo esc_textarea( isset( $s['about'] ) ? $s['about'] : '' ); ?></textarea>
+						<p class="description">Kosongkan untuk memakai deskripsi bawaan jenis website (terlihat samar di kolom). Contoh: "website berbahasa Indonesia tentang Jepang, fokus wisata hemat dan oleh-oleh".</p>
+					</td>
+				</tr>
+				<tr>
+					<th><label for="sal-types">Jenis artikel</label></th>
+					<td>
+						<textarea name="types_custom" id="sal-types" rows="5" class="large-text code" placeholder="Kosong = memakai jenis artikel bawaan"><?php echo esc_textarea( isset( $s['types_custom'] ) ? $s['types_custom'] : '' ); ?></textarea>
+						<p class="description">Satu jenis per baris: <code>kode | Nama jenis | struktur artikel</code>. Kosongkan untuk memakai bawaan. <a href="#" id="sal-types-fill">Isi dari bawaan untuk diedit</a></p>
+					</td>
+				</tr>
+			</table>
+			<h2>AI</h2>
 			<table class="form-table" role="presentation">
 				<tr>
 					<th>Penyedia AI</th>
@@ -213,7 +254,8 @@ final class SAL_AI {
 				</tr>
 				<tr>
 					<th>Gaya penulisan</th>
-					<td><textarea name="style" rows="3" class="large-text"><?php echo esc_textarea( $s['style'] ); ?></textarea></td>
+					<td><textarea name="style" id="sal-style" rows="3" class="large-text" placeholder="<?php echo esc_attr( SAL_Niche::preset( $s['niche'] )['style'] ); ?>"><?php echo esc_textarea( $s['style'] === SAL_Niche::preset( $s['niche'] )['style'] ? '' : $s['style'] ); ?></textarea>
+						<p class="description">Kosongkan untuk memakai gaya bawaan jenis website.</p></td>
 				</tr>
 				<tr>
 					<th>Target panjang artikel</th>
@@ -232,6 +274,18 @@ final class SAL_AI {
 			<?php submit_button( 'Simpan pengaturan AI' ); ?>
 		</form>
 		<script>
+		(function(){
+			var P=<?php
+				$js = array();
+				foreach ( SAL_Niche::presets() as $k => $p ) {
+					$js[ $k ] = array( 'about' => $p['about'], 'style' => $p['style'], 'types' => SAL_Niche::types_as_text( $k ) );
+				}
+				echo wp_json_encode( $js );
+			?>;
+			var n=document.getElementById('sal-niche'),a=document.getElementById('sal-about'),st=document.getElementById('sal-style'),t=document.getElementById('sal-types');
+			n.addEventListener('change',function(){var x=P[n.value];a.placeholder=x.about;st.placeholder=x.style;});
+			document.getElementById('sal-types-fill').addEventListener('click',function(e){e.preventDefault();t.value=P[n.value].types;});
+		})();
 		(function(){var p=document.getElementById('sal-provider');function t(){document.querySelectorAll('.sal-openai-only').forEach(function(r){r.style.display=p.value==='openai'?'':'none';});}p.addEventListener('change',t);t();})();
 		</script>
 		<?php
@@ -245,6 +299,12 @@ final class SAL_AI {
 
 		if ( ! $s['api_key'] ) {
 			echo '<div class="notice notice-warning"><p>API key AI belum diisi. Buka tab <strong>Pengaturan AI</strong> dulu.</p></div>';
+		}
+		$raw = get_option( self::OPT, array() );
+		if ( 'umum' === $s['niche'] && empty( $raw['about'] ) ) {
+			echo '<div class="notice notice-info"><p>Jenis website belum diatur. Buka tab <strong>Pengaturan AI</strong> dan pilih jenis website (Gadget, Jepang, K-Pop, atau isi deskripsi sendiri) supaya tulisan AI sesuai niche situs ini.</p></div>';
+		} else {
+			echo '<p class="description" style="margin-top:8px">Profil website: <strong>' . esc_html( SAL_Niche::preset( $s['niche'] )['label'] ) . '</strong>. <a href="' . esc_url( admin_url( 'admin.php?page=' . self::SLUG . '&tab=settings' ) ) . '">Ubah</a></p>';
 		}
 		if ( ! $rules ) {
 			echo '<div class="notice notice-warning"><p>Belum ada produk aktif di Shopee Linker.</p></div>';
@@ -289,7 +349,7 @@ final class SAL_AI {
 				<h2 style="margin-top:0">2. Jenis artikel</h2>
 				<div class="sal-types">
 					<?php foreach ( self::types() as $k => $label ) : ?>
-						<label><input type="checkbox" name="sal_type" value="<?php echo esc_attr( $k ); ?>" <?php checked( in_array( $k, array( 'review', 'listicle', 'tips' ), true ) ); ?>> <?php echo esc_html( $label ); ?></label>
+						<label><input type="checkbox" name="sal_type" value="<?php echo esc_attr( $k ); ?>" <?php checked( in_array( $k, (array) SAL_Niche::preset()['default_types'], true ) || ( count( self::types() ) <= 3 ) ); ?>> <?php echo esc_html( $label ); ?></label>
 					<?php endforeach; ?>
 				</div>
 				<p>
@@ -496,13 +556,18 @@ final class SAL_AI {
 	}
 
 	private static function base_rules( array $s ) {
-		return "Kamu adalah editor konten senior untuk {$s['site_name']}, website review gadget berbahasa Indonesia.\n"
+		$extra = '';
+		foreach ( (array) ( isset( SAL_Niche::preset()['extra_rules'] ) ? SAL_Niche::preset()['extra_rules'] : array() ) as $r ) {
+			$extra .= '- ' . $r . "\n";
+		}
+		return "Kamu adalah editor konten senior untuk {$s['site_name']}, " . SAL_Niche::about() . ".\n"
 			. "Gaya penulisan: {$s['style']}\n\n"
 			. "Aturan kejujuran (wajib):\n"
 			. "- Judul boleh menarik dan memancing rasa penasaran, tapi harus sesuai isi artikel. Jangan menjanjikan sesuatu yang tidak dibahas.\n"
 			. "- Jangan mengarang harga, tanggal rilis, skor benchmark, atau hasil pengujian.\n"
 			. "- Data spesifikasi hanya boleh diambil dari data listing Shopee, catatan riset (yang bersumber), atau catatan pengguna. Kalau butuh data lain, tulis penanda [CEK: data yang perlu dicek] supaya editor melengkapinya.\n"
-			. "- Jangan menulis seolah sudah mencoba produk secara langsung, kecuali catatan pengguna menyebut pengalaman itu.\n";
+			. "- Jangan menulis seolah sudah mencoba produk secara langsung, kecuali catatan pengguna menyebut pengalaman itu.\n"
+			. $extra;
 	}
 
 	public static function ajax_ideas() {
@@ -576,7 +641,7 @@ final class SAL_AI {
 		$idea  = (array) self::json_param( 'idea' );
 		$notes = isset( $_POST['notes'] ) ? sanitize_textarea_field( wp_unslash( $_POST['notes'] ) ) : '';
 		$title = sanitize_text_field( isset( $idea['title'] ) ? $idea['title'] : '' );
-		$type  = isset( $idea['type'] ) && isset( self::types()[ $idea['type'] ] ) ? $idea['type'] : 'review';
+		$type  = isset( $idea['type'] ) && isset( self::types()[ $idea['type'] ] ) ? $idea['type'] : self::first_type();
 		$fk    = sanitize_text_field( isset( $idea['focus_keyword'] ) ? $idea['focus_keyword'] : '' );
 		$ids   = array_map( 'sanitize_key', (array) ( isset( $idea['product_ids'] ) ? $idea['product_ids'] : array() ) );
 
@@ -588,17 +653,20 @@ final class SAL_AI {
 			wp_send_json_error( array( 'message' => 'Penyedia/Base URL ini tidak mendukung riset internet. Matikan opsi riset atau pakai Claude, OpenAI resmi, atau Gemini.' ) );
 		}
 
-		$prompt = "Kamu adalah riset editor untuk website review gadget Indonesia. Lakukan riset di internet SEBELUM artikel ditulis.\n\n"
+		$niche  = SAL_Niche::preset();
+		$checks = '';
+		$i      = 1;
+		foreach ( $niche['checks'] as $c ) {
+			$checks .= $i++ . '. ' . $c . "\n";
+		}
+		$checks .= $i++ . ". Pertanyaan yang sering dicari orang tentang produk atau topik ini (untuk FAQ atau sub-judul).\n";
+		$prompt = "Kamu adalah riset editor untuk {$s['site_name']}, " . SAL_Niche::about() . ". Lakukan riset di internet SEBELUM artikel ditulis.\n\n"
 			. "Rencana artikel: {$title}\nJenis: " . self::types()[ $type ] . "\nFocus keyword: {$fk}\n\n"
 			. "Produk dan data dari listing Shopee:\n" . self::products_text( $products, true ) . "\n\n"
 			. ( $notes ? "Catatan pengguna:\n{$notes}\n\n" : '' )
-			. "Yang perlu diriset (cari di sumber terpercaya: situs resmi brand, media teknologi, GSMArena, situs review Indonesia):\n"
-			. "1. Verifikasi spesifikasi utama. Tandai bila deskripsi penjual berbeda atau berlebihan.\n"
-			. "2. Harga resmi atau kisaran harga di Indonesia dan waktu rilis. Sebutkan bulan dan tahun sumbernya.\n"
-			. "3. Kelebihan dan kekurangan yang sering disebut di review atau ulasan pengguna.\n"
-			. "4. Pesaing atau alternatif sekelas, beserta perbedaan utamanya.\n"
-			. "5. Pertanyaan yang sering dicari orang tentang produk atau topik ini (untuk FAQ atau sub-judul).\n"
-			. "6. Fakta lain yang relevan dengan rencana artikel.\n\n"
+			. "Yang perlu diriset (cari di sumber terpercaya: {$niche['research']}):\n"
+			. $checks
+			. $i . ". Fakta lain yang relevan dengan rencana artikel.\n\n"
 			. "Tulis hasilnya sebagai CATATAN RISET dalam bahasa Indonesia, maksimal sekitar 700 kata, berupa poin-poin ringkas per bagian. "
 			. "Setiap fakta penting sertakan nama sumbernya dalam kurung. Tandai info yang tidak pasti atau saling bertentangan dengan [TIDAK PASTI]. "
 			. "Jangan menulis artikelnya, cukup catatan riset.";
@@ -657,7 +725,7 @@ final class SAL_AI {
 		$want_thumb = ! empty( $_POST['thumb'] );
 
 		$title = sanitize_text_field( isset( $idea['title'] ) ? $idea['title'] : '' );
-		$type  = isset( $idea['type'] ) && isset( self::types()[ $idea['type'] ] ) ? $idea['type'] : 'review';
+		$type  = isset( $idea['type'] ) && isset( self::types()[ $idea['type'] ] ) ? $idea['type'] : self::first_type();
 		$fk    = sanitize_text_field( isset( $idea['focus_keyword'] ) ? $idea['focus_keyword'] : '' );
 		$angle = sanitize_text_field( isset( $idea['angle'] ) ? $idea['angle'] : '' );
 		$ids   = array_map( 'sanitize_key', (array) ( isset( $idea['product_ids'] ) ? $idea['product_ids'] : array() ) );
@@ -672,16 +740,8 @@ final class SAL_AI {
 			$names[] = '"' . $p['name'] . '"';
 		}
 
-		$structure = array(
-			'review'     => 'Pembuka singkat yang memancing rasa penasaran, ringkasan spesifikasi (tabel), desain, layar, performa, kamera atau fitur utama (sesuai jenis produk), baterai, kelebihan & kekurangan (daftar), cocok untuk siapa, kesimpulan.',
-			'listicle'   => 'Pembuka, kriteria pemilihan, lalu daftar bernomor (setiap item: H3 berisi nama produk, alasan direkomendasikan, poin plus/minus singkat), tabel ringkas, kesimpulan.',
-			'comparison' => 'Pembuka, tabel perbandingan spesifikasi, perbandingan per aspek (H2/H3), siapa cocok pilih yang mana, kesimpulan.',
-			'buying'     => 'Pembuka, faktor-faktor penting saat memilih (H2 per faktor), rekomendasi produk sesuai kebutuhan atau budget, kesalahan yang sering terjadi, kesimpulan.',
-			'evergreen'  => 'Penjelasan topik yang tetap relevan lama, dibagi beberapa H2, contoh nyata, rekomendasi produk yang relevan secara wajar, kesimpulan.',
-			'tips'       => 'Pembuka, daftar tips bernomor dengan penjelasan praktis, produk disebut sebagai alat atau solusi bila relevan, kesimpulan.',
-			'tutorial'   => 'Pembuka, apa yang dibutuhkan, langkah-langkah bernomor yang jelas, troubleshooting singkat, produk disebut bila relevan, kesimpulan.',
-			'news'       => 'Ringkasan informasi utama di paragraf pertama, detail spesifikasi atau fitur, ketersediaan (gunakan [CEK: harga/tanggal] bila tidak ada data), opini singkat, kesimpulan.',
-		);
+		$all_types = SAL_Niche::types();
+		$structure = isset( $all_types[ $type ][1] ) ? $all_types[ $type ][1] : 'Pembuka, isi dengan beberapa H2 yang jelas, kesimpulan.';
 
 		$prompt = self::base_rules( $s )
 			. "\nTUGAS: Tulis artikel lengkap yang siap diedit.\n\n"
@@ -689,7 +749,7 @@ final class SAL_AI {
 			. "Produk (punya link affiliate) beserta data listing Shopee:\n" . self::products_text( $products, true ) . "\n\n"
 			. ( $research ? "CATATAN RISET INTERNET (fakta bersumber, pakai sebagai dasar; info bertanda [TIDAK PASTI] jangan ditulis sebagai fakta, beri penanda [CEK]):\n{$research}\n\n" : '' )
 			. ( $notes ? "Catatan pengguna (boleh dipakai sebagai pengalaman asli):\n{$notes}\n\n" : '' )
-			. "Struktur yang disarankan: {$structure[ $type ]}\n\n"
+			. "Struktur yang disarankan: {$structure}\n\n"
 			. "Ketentuan SEO & format:\n"
 			. "- Sekitar {$s['words']} kata.\n"
 			. "- Focus keyword muncul di paragraf pertama, minimal di satu H2, dan di kesimpulan, tetap natural.\n"

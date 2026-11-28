@@ -75,18 +75,29 @@ jobs:
           files: build/shopee-auto-linker.zip
           generate_release_notes: true
 
-      - name: Beri tahu WordPress
+      - name: Beri tahu semua website WordPress
         env:
+          WP_UPDATE_TARGETS: ${{ secrets.WP_UPDATE_TARGETS }}
           WP_UPDATE_URL: ${{ secrets.WP_UPDATE_URL }}
           WP_UPDATE_SECRET: ${{ secrets.WP_UPDATE_SECRET }}
         run: |
-          if [ -z "$WP_UPDATE_URL" ] || [ -z "$WP_UPDATE_SECRET" ]; then
-            echo "Secret WP_UPDATE_URL / WP_UPDATE_SECRET belum diisi. WordPress akan menemukan update sendiri dalam beberapa jam."
+          # WP_UPDATE_TARGETS: satu baris per website -> "URL SECRET"
+          TARGETS="$WP_UPDATE_TARGETS"
+          if [ -n "$WP_UPDATE_URL" ] && [ -n "$WP_UPDATE_SECRET" ]; then
+            TARGETS="$TARGETS"$'\n'"$WP_UPDATE_URL $WP_UPDATE_SECRET"
+          fi
+          if [ -z "$(echo "$TARGETS" | tr -d '[:space:]')" ]; then
+            echo "Secret WP_UPDATE_TARGETS belum diisi. Website akan menemukan update sendiri dalam beberapa jam."
             exit 0
           fi
           sleep 10 # beri waktu API GitHub menampilkan rilis baru
-          HTTP=$(curl -sS -o resp.json -w '%{http_code}' -X POST -H "X-SAL-Secret: $WP_UPDATE_SECRET" "$WP_UPDATE_URL" || echo 000)
-          echo "HTTP $HTTP"; cat resp.json 2>/dev/null; echo
-          if [ "$HTTP" != "200" ]; then
-            echo "::warning::WordPress tidak menerima webhook (HTTP $HTTP). Rilis tetap terbit; situs akan menemukan update sendiri."
-          fi
+          echo "$TARGETS" | while read -r URL SECRET _; do
+            [ -z "$URL" ] && continue
+            case "$URL" in \#*) continue ;; esac
+            HOST=$(echo "$URL" | sed -E 's~^https?://([^/]+).*~\1~')
+            HTTP=$(curl -sS -m 30 -o resp.json -w '%{http_code}' -X POST -H "X-SAL-Secret: $SECRET" "$URL" || echo 000)
+            echo "[$HOST] HTTP $HTTP: $(cat resp.json 2>/dev/null)"
+            if [ "$HTTP" != "200" ]; then
+              echo "::warning::$HOST tidak menerima webhook (HTTP $HTTP). Situs itu akan menemukan update sendiri."
+            fi
+          done

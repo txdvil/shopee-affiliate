@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:       Shopee Auto Affiliate Linker
- * Description:       Otomatis menautkan nama produk di artikel ke link affiliate Shopee, plus generator ide & draft artikel dengan AI.
- * Version:           1.8.0
+ * Description:       Otomatis menautkan nama produk di artikel ke link affiliate Shopee, plus generator artikel AI, pelacakan klik, dan saran produk. Bisa diatur per website (gadget, Jepang, K-Pop, dll.).
+ * Version:           1.9.0
  * Requires PHP:      7.4
  * Author:            GwiGwi
  * License:           GPL-2.0-or-later
@@ -871,6 +871,7 @@ TWS Soundcore P40i | Soundcore P40i,https://s.shopee.co.id/KlMnO789,</pre>
 }
 
 SAL_Plugin::init();
+require_once __DIR__ . '/includes/class-sal-niche.php';
 require_once __DIR__ . '/includes/class-sal-ai.php';
 require_once __DIR__ . '/includes/class-sal-quick.php';
 require_once __DIR__ . '/includes/class-sal-tracking.php';
