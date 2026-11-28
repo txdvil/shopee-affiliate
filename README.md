@@ -10,20 +10,26 @@ Plugin WordPress untuk [gwigwi.com](https://gwigwi.com): menautkan nama produk d
 
 Setelah itu, versi baru muncul di WordPress seperti plugin biasa (Dashboard → Updates).
 
-## Merilis versi baru
+## Merilis versi baru (otomatis)
 
-1. Ubah kode, lalu naikkan `Version:` di header `shopee-auto-linker.php` (misal `1.7.0` → `1.7.1`).
-2. Commit dan push ke `main`.
-3. Buat tag dengan versi yang **sama persis**, lalu push:
+Setiap **push ke `main`** otomatis menjadi rilis baru:
 
-   ```bash
-   git tag v1.7.1
-   git push origin v1.7.1
-   ```
+1. GitHub Actions menentukan versi. Kalau `Version:` di `shopee-auto-linker.php` lebih tinggi dari rilis terakhir, versi itu yang dipakai. Kalau tidak, angka terakhir dinaikkan 1 (misal `1.8.0` → `1.8.1`).
+2. Versi final ditulis ke dalam `shopee-auto-linker.zip`, lalu Release diterbitkan dengan tag `vX.Y.Z`.
+3. GitHub memanggil webhook situs, sehingga WordPress langsung mengecek update dan memasangnya bila *pembaruan otomatis* aktif.
 
-4. GitHub Actions membuat `shopee-auto-linker.zip` dan menerbitkan Release. Dalam beberapa jam (atau langsung lewat **Shopee Linker → Update Plugin → Cek update sekarang**), WordPress menampilkan update.
+Naikkan `Version:` secara manual hanya untuk perubahan besar (misal `1.9.0` atau `2.0.0`). Untuk melewati rilis pada satu commit, tulis `[skip release]` di pesan commit. Perubahan yang hanya menyentuh `README.md` atau `.gitignore` tidak memicu rilis.
 
-Kalau versi di header tidak sama dengan tag, workflow gagal dan tidak ada rilis yang diterbitkan.
+### Webhook (update instan)
+
+Isi dua *repository secret* di GitHub (Settings → Secrets and variables → Actions). Nilainya ada di WordPress → **Shopee Linker → Update Plugin**:
+
+| Secret | Isi |
+|---|---|
+| `WP_UPDATE_URL` | `https://situs-kamu/wp-json/sal/v1/github-update` |
+| `WP_UPDATE_SECRET` | Secret yang ditampilkan di halaman Update Plugin |
+
+Tanpa secret ini, rilis tetap terbit dan WordPress menemukan update sendiri dalam beberapa jam.
 
 ## Struktur
 

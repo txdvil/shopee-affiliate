@@ -1,44 +1,92 @@
 name: Rilis plugin
 
-# Jalan otomatis setiap kali tag versi di-push, contoh: git tag v1.7.1 && git push origin v1.7.1
+# Setiap push ke main otomatis jadi rilis baru, lalu WordPress langsung diberi tahu.
+#
+# Versi ditentukan otomatis:
+#   - kalau "Version:" di shopee-auto-linker.php lebih tinggi dari rilis terakhir -> pakai versi itu
+#   - kalau tidak -> angka terakhir rilis sebelumnya dinaikkan 1 (1.8.0 -> 1.8.1)
+# Versi final ditulis ke dalam zip, jadi versi di zip selalu sama dengan tag.
+#
+# Lewati rilis untuk satu commit: tulis [skip release] di pesan commit.
+
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    paths-ignore:
+      - "README.md"
+      - ".gitignore"
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
+    if: ${{ !contains(github.event.head_commit.message, '[skip release]') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # perlu semua tag untuk menentukan versi
 
-      - name: Cek versi di header plugin sama dengan tag
+      - name: Tentukan versi
+        id: ver
         run: |
-          TAG="${GITHUB_REF_NAME#v}"
           HEADER=$(grep -m1 -E '^\s*\*\s*Version:' shopee-auto-linker.php | sed -E 's/.*Version:\s*//' | tr -d '[:space:]')
-          echo "Tag: $TAG | Header: $HEADER"
-          if [ "$TAG" != "$HEADER" ]; then
-            echo "::error::Versi di shopee-auto-linker.php ($HEADER) tidak sama dengan tag ($TAG). Samakan dulu, lalu buat tag ulang."
-            exit 1
+          LAST=$(git tag -l 'v*' | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
+          if [ -z "$LAST" ]; then
+            VERSION="$HEADER"
+          elif [ "$HEADER" != "$LAST" ] && [ "$(printf '%s\n%s\n' "$LAST" "$HEADER" | sort -V | tail -1)" = "$HEADER" ]; then
+            VERSION="$HEADER"
+          else
+            IFS=. read -r MA MI PA <<< "$LAST"
+            VERSION="$MA.$MI.$((PA + 1))"
           fi
+          echo "Header: $HEADER | Rilis terakhir: ${LAST:-belum ada} | Versi baru: $VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Cek sintaks PHP
         run: find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
 
       - name: Buat shopee-auto-linker.zip
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
         run: |
           mkdir -p build/shopee-auto-linker
           rsync -a ./ build/shopee-auto-linker/ \
             --exclude '.git' --exclude '.github' --exclude 'build' \
             --exclude '.gitignore' --exclude 'README.md' --exclude 'tests'
+          # Tulis versi final ke header plugin di dalam zip.
+          sed -i -E "0,/^(\s*\*\s*Version:\s*).*/s//\1${VERSION}/" build/shopee-auto-linker/shopee-auto-linker.php
+          grep -m1 'Version:' build/shopee-auto-linker/shopee-auto-linker.php
           cd build && zip -rq shopee-auto-linker.zip shopee-auto-linker
           unzip -l shopee-auto-linker.zip
 
       - name: Terbitkan Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Versi ${{ steps.ver.outputs.version }}
           files: build/shopee-auto-linker.zip
           generate_release_notes: true
+
+      - name: Beri tahu WordPress
+        env:
+          WP_UPDATE_URL: ${{ secrets.WP_UPDATE_URL }}
+          WP_UPDATE_SECRET: ${{ secrets.WP_UPDATE_SECRET }}
+        run: |
+          if [ -z "$WP_UPDATE_URL" ] || [ -z "$WP_UPDATE_SECRET" ]; then
+            echo "Secret WP_UPDATE_URL / WP_UPDATE_SECRET belum diisi. WordPress akan menemukan update sendiri dalam beberapa jam."
+            exit 0
+          fi
+          sleep 10 # beri waktu API GitHub menampilkan rilis baru
+          HTTP=$(curl -sS -o resp.json -w '%{http_code}' -X POST -H "X-SAL-Secret: $WP_UPDATE_SECRET" "$WP_UPDATE_URL" || echo 000)
+          echo "HTTP $HTTP"; cat resp.json 2>/dev/null; echo
+          if [ "$HTTP" != "200" ]; then
+            echo "::warning::WordPress tidak menerima webhook (HTTP $HTTP). Rilis tetap terbit; situs akan menemukan update sendiri."
+          fi

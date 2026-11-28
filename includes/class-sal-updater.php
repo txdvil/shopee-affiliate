@@ -2,9 +2,10 @@
 /**
  * Update otomatis dari GitHub Releases.
  *
- * Alur: tag versi (v1.7.0) di-push ke GitHub -> GitHub Actions membuat
- * shopee-auto-linker.zip dan menerbitkan Release -> WordPress melihat versi
- * baru lewat filter update_plugins_github.com -> update satu klik / otomatis.
+ * Alur: push ke main -> GitHub Actions menentukan versi, membuat
+ * shopee-auto-linker.zip, menerbitkan Release, lalu memanggil webhook situs ->
+ * WordPress langsung mengecek update (filter update_plugins_github.com) dan,
+ * bila pembaruan otomatis aktif, memasangnya saat itu juga.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -30,17 +31,24 @@ final class SAL_Updater {
 		add_filter( 'upgrader_source_selection', array( __CLASS__, 'fix_folder' ), 10, 4 );
 		add_filter( 'http_request_args', array( __CLASS__, 'auth_download' ), 10, 2 );
 		add_action( 'upgrader_process_complete', array( __CLASS__, 'flush' ), 10, 2 );
+		add_action( 'rest_api_init', array( __CLASS__, 'rest' ) );
 		if ( is_admin() ) {
 			add_action( 'admin_menu', array( __CLASS__, 'menu' ), 30 );
 			add_action( 'admin_post_sal_updater_save', array( __CLASS__, 'save' ) );
 			add_action( 'admin_post_sal_updater_check', array( __CLASS__, 'force_check' ) );
+			add_action( 'admin_post_sal_updater_secret', array( __CLASS__, 'new_secret' ) );
 			add_filter( 'plugin_row_meta', array( __CLASS__, 'row_meta' ), 10, 2 );
 		}
 	}
 
 	public static function settings() {
 		$o = get_option( self::OPT, array() );
-		return wp_parse_args( is_array( $o ) ? $o : array(), array( 'repo' => self::DEF_REPO, 'token' => '' ) );
+		$o = wp_parse_args( is_array( $o ) ? $o : array(), array( 'repo' => self::DEF_REPO, 'token' => '', 'secret' => '' ) );
+		if ( '' === $o['secret'] ) {
+			$o['secret'] = wp_generate_password( 40, false, false );
+			update_option( self::OPT, $o, false );
+		}
+		return $o;
 	}
 
 	public static function uninstall() {
@@ -73,7 +81,7 @@ final class SAL_Updater {
 	}
 
 	/**
-	 * Rilis terbaru (non-draft, non-prerelease), di-cache 6 jam.
+	 * Rilis terbaru (non-draft, non-prerelease), di-cache 3 jam.
 	 *
 	 * @return array|WP_Error {version, package, url, notes, published}
 	 */
@@ -117,9 +125,8 @@ final class SAL_Updater {
 				break;
 			}
 		}
-		if ( ! $package && ! empty( $r['zipball_url'] ) ) {
-			$package = $r['zipball_url']; // cadangan; nama foldernya dirapikan di fix_folder()
-		}
+		// Sengaja tanpa cadangan zip source code: isinya bisa berversi beda dengan tag,
+		// sehingga WordPress menawarkan update yang sama terus-menerus.
 
 		$data = array(
 			'version'   => ltrim( $r['tag_name'], 'vV' ),
@@ -129,7 +136,7 @@ final class SAL_Updater {
 			'published' => isset( $r['published_at'] ) ? $r['published_at'] : '',
 			'checked'   => time(),
 		);
-		set_site_transient( self::CACHE, $data, 6 * HOUR_IN_SECONDS );
+		set_site_transient( self::CACHE, $data, 3 * HOUR_IN_SECONDS );
 		return $data;
 	}
 
@@ -231,6 +238,87 @@ final class SAL_Updater {
 	}
 
 	/* ------------------------------------------------------------------ */
+	/* Webhook dari GitHub Actions                                        */
+	/* ------------------------------------------------------------------ */
+
+	public static function webhook_url() {
+		return rest_url( 'sal/v1/github-update' );
+	}
+
+	public static function rest() {
+		register_rest_route( 'sal/v1', '/github-update', array(
+			'methods'             => 'POST',
+			'callback'            => array( __CLASS__, 'webhook' ),
+			'permission_callback' => '__return_true', // diamankan dengan secret di bawah
+		) );
+	}
+
+	/**
+	 * Dipanggil GitHub Actions setelah Release terbit. Mengecek update saat itu juga
+	 * dan, bila "pembaruan otomatis" aktif untuk plugin ini, langsung memasangnya
+	 * lewat mekanisme auto-update bawaan WordPress.
+	 */
+	public static function webhook( WP_REST_Request $req ) {
+		$secret = (string) $req->get_header( 'x-sal-secret' );
+		if ( '' === $secret || ! hash_equals( self::settings()['secret'], $secret ) ) {
+			return new WP_REST_Response( array( 'ok' => false, 'message' => 'Secret tidak cocok.' ), 403 );
+		}
+		if ( get_transient( 'sal_gh_hook_lock' ) ) {
+			return new WP_REST_Response( array( 'ok' => true, 'message' => 'Baru saja dicek, coba lagi sebentar.' ), 429 );
+		}
+		set_transient( 'sal_gh_hook_lock', 1, 30 );
+
+		self::force_refresh();
+		$current = self::current_version();
+		$rel     = self::latest();
+		$latest  = is_wp_error( $rel ) ? '' : (string) $rel['version'];
+		$newer   = $latest && ! empty( $rel['package'] ) && version_compare( $latest, $current, '>' );
+		$auto    = in_array( self::$file, (array) get_site_option( 'auto_update_plugins', array() ), true );
+
+		$installing = false;
+		if ( $newer && $auto && ! wp_installing() ) {
+			// Jalankan auto-update WordPress sekarang (di proses cron terpisah, supaya
+			// GitHub tidak menunggu unduhan selesai).
+			wp_clear_scheduled_hook( 'wp_maybe_auto_update' );
+			wp_schedule_single_event( time(), 'wp_maybe_auto_update' );
+			spawn_cron();
+			$installing = true;
+		}
+
+		update_option( 'sal_gh_hook_last', array(
+			'time'   => current_time( 'mysql' ),
+			'latest' => $latest,
+			'result' => $installing ? 'installing' : ( $newer ? 'available' : 'uptodate' ),
+		), false );
+
+		$msg = $installing ? 'Update ' . $latest . ' sedang dipasang otomatis.'
+			: ( $newer ? 'Update ' . $latest . ' tersedia. Aktifkan "pembaruan otomatis" agar langsung terpasang.' : 'Sudah versi terbaru.' );
+		if ( is_wp_error( $rel ) ) {
+			$msg = 'Gagal membaca rilis GitHub: ' . $rel->get_error_message();
+		}
+		return new WP_REST_Response( array(
+			'ok'         => ! is_wp_error( $rel ),
+			'current'    => $current,
+			'latest'     => $latest,
+			'auto'       => $auto,
+			'installing' => $installing,
+			'message'    => $msg,
+		), 200 );
+	}
+
+	public static function new_secret() {
+		if ( ! current_user_can( 'update_plugins' ) ) {
+			wp_die( 'Tidak diizinkan.' );
+		}
+		check_admin_referer( 'sal_updater_secret' );
+		$o           = self::settings();
+		$o['secret'] = wp_generate_password( 40, false, false );
+		update_option( self::OPT, $o, false );
+		wp_safe_redirect( admin_url( 'admin.php?page=' . self::PAGE . '&secret=1' ) );
+		exit;
+	}
+
+	/* ------------------------------------------------------------------ */
 	/* Halaman admin                                                      */
 	/* ------------------------------------------------------------------ */
 
@@ -260,7 +348,7 @@ final class SAL_Updater {
 		if ( ! empty( $_POST['clear_token'] ) ) {
 			$token = '';
 		}
-		update_option( self::OPT, array( 'repo' => $repo, 'token' => $token ), false );
+		update_option( self::OPT, array( 'repo' => $repo, 'token' => $token, 'secret' => $old['secret'] ), false );
 		self::force_refresh();
 		wp_safe_redirect( admin_url( 'admin.php?page=' . self::PAGE . '&saved=1' ) );
 		exit;
@@ -323,6 +411,21 @@ final class SAL_Updater {
 				<?php endif; ?>
 				<a class="button" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=sal_updater_check' ), 'sal_updater_check' ) ); ?>">Cek update sekarang</a>
 			</p>
+
+			<?php $hook = get_option( 'sal_gh_hook_last', array() ); ?>
+			<h2>Update instan dari GitHub</h2>
+			<?php if ( ! empty( $_GET['secret'] ) ) : ?><div class="notice notice-warning inline"><p>Secret baru dibuat. <strong>Perbarui juga secret <code>WP_UPDATE_SECRET</code> di GitHub</strong>, kalau tidak webhook akan ditolak.</p></div><?php endif; ?>
+			<p>Tanpa ini, WordPress tetap menemukan update sendiri dalam beberapa jam. Dengan ini, setiap kali GitHub menerbitkan rilis, situs langsung diberi tahu, dan update langsung terpasang kalau <em>pembaruan otomatis</em> aktif.</p>
+			<ol>
+				<li>Buka repo di GitHub → <strong>Settings</strong> → <strong>Secrets and variables</strong> → <strong>Actions</strong> → <strong>New repository secret</strong>.</li>
+				<li>Buat secret <code>WP_UPDATE_URL</code> dengan isi:<br>
+					<input type="text" readonly class="large-text code" value="<?php echo esc_attr( self::webhook_url() ); ?>" onclick="this.select()"></li>
+				<li>Buat secret <code>WP_UPDATE_SECRET</code> dengan isi:<br>
+					<input type="text" readonly class="large-text code" value="<?php echo esc_attr( $s['secret'] ); ?>" onclick="this.select()">
+					<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=sal_updater_secret' ), 'sal_updater_secret' ) ); ?>" onclick="return confirm('Buat secret baru? Secret lama di GitHub harus diganti juga.')" style="font-size:12px">buat secret baru</a></li>
+			</ol>
+			<p class="description">Webhook terakhir diterima:
+				<?php echo $hook ? esc_html( $hook['time'] . ' — versi ' . $hook['latest'] . ' (' . array( 'installing' => 'sedang dipasang', 'available' => 'tersedia, auto-update nonaktif', 'uptodate' => 'sudah terbaru' )[ $hook['result'] ] . ')' ) : 'belum pernah'; ?></p>
 
 			<h2>Pengaturan</h2>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
