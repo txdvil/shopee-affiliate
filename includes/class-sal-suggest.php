@@ -485,7 +485,7 @@ final class SAL_Suggest {
 	}
 
 	/** Data siap tampil: tambahkan judul & link artikel, tandai yang diabaikan. */
-	private static function payload( array $res ) {
+	public static function payload( array $res ) {
 		$ign      = (array) get_option( self::OPT_IGNORE, array() );
 		$existing = self::existing_keys();
 		$items    = array();

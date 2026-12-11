@@ -23,6 +23,23 @@ Setiap website mengatur profilnya sendiri di **Shopee Linker → Generate Artike
 
 Profil menentukan deskripsi website untuk AI, gaya penulisan, jenis artikel, sumber riset, dan cara **Saran Produk** mendeteksi produk (daftar merek, kata pemicu seperti "album" atau "sunscreen", dan wajib/tidaknya nomor model). Semuanya bisa ditimpa per website.
 
+## Integrasi ekstensi Chrome Cari Komisi
+
+Ekstensi [Cari Komisi](https://github.com/txdvil/cari-komisi) (v0.2.0+) membuat link affiliate resmi dengan login Shopee Affiliate di browser Anda, lalu mengirimnya langsung ke plugin ini. Tidak perlu lagi bolak-balik ke halaman Link Khusus.
+
+**Hubungkan (sekali per situs):** buka **Shopee Linker → Cari Komisi**, klik **Salin kode**, lalu tempel di ekstensi (tab **WordPress** → **Tambah situs**). Satu ekstensi bisa terhubung ke beberapa situs.
+
+**Yang bisa dilakukan dari ekstensi:**
+- **Tombol WP** di tabel riset: beri nama produk, lalu **Simpan jadi produk** atau **Masukkan antrean**.
+- **Kirim ke antrean WP** untuk banyak produk sekaligus. Namanya diisi nanti di **Shopee Linker → Cari Komisi** (angka merah di menu = jumlah antrean).
+- **Di halaman produk shopee.co.id**: panel *Kirim ke WordPress* mengirim link + judul, harga, gambar, spesifikasi, dan deskripsi listing (dipakai generator artikel AI).
+- **+WP** di kartu produk hasil pencarian Shopee: langsung masuk antrean situs bawaan.
+- **Tab Saran Produk**: menampilkan nama produk yang sering disebut di artikel tapi belum punya link. **Cari di Shopee** menampilkan listing berkomisi terbaik, **Pakai ini** langsung menyimpannya sebagai produk, sehingga artikel lama ikut ter-link.
+
+Link dibuat dengan **Tag ke 1** = tag situs (misalnya `gwigwiweb`, diatur di Detail Produk → Pengaturan bookmarklet). Listing yang sudah pernah dikirim dikenali lewat ID-nya: link lamanya diganti, bukan dibuat produk baru. Tabel riset menandai listing yang sudah ada di situs Anda (✓ produk, ⏳ antrean).
+
+Endpoint REST (`/wp-json/sal/v1/ext/*`) hanya menerima permintaan dengan header `X-SAL-Key`. Kalau kode pernah tersebar, klik **Buat kunci baru** lalu tempel ulang di ekstensi. Anti Scraper Guard tidak memblokir endpoint ini (yang diblokir hanya `/wp/v2/*`).
+
 ## Merilis versi baru (otomatis)
 
 Setiap **push ke `main`** otomatis menjadi rilis baru:
@@ -57,3 +74,4 @@ Baris siap salin ada di WordPress masing-masing → **Shopee Linker → Update P
 | `includes/class-sal-tracking.php` | Pelacakan klik & statistik |
 | `includes/class-sal-suggest.php` | Saran produk dari artikel + widget Dashboard |
 | `includes/class-sal-updater.php` | Update otomatis dari GitHub Releases |
+| `includes/class-sal-ext.php` | Integrasi ekstensi Cari Komisi: REST, kode pairing, Antrean |

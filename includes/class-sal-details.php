@@ -38,8 +38,33 @@ final class SAL_Details {
 			'description' => '',
 			'specs'       => '',
 			'source'      => '',
+			'commission'  => '',
 			'updated'     => '',
 		) ) : array();
+	}
+
+	/** ID listing "TOKO.ITEM" dari URL Shopee (format -i.TOKO.ITEM atau /product/TOKO/ITEM). */
+	public static function item_key( $url ) {
+		$url = (string) $url;
+		if ( preg_match( '/i\.(\d+)\.(\d+)/', $url, $m ) || preg_match( '#/product/(\d+)/(\d+)#', $url, $m ) ) {
+			return $m[1] . '.' . $m[2];
+		}
+		return '';
+	}
+
+	/** Cari produk (rule) yang detailnya berasal dari listing ini. */
+	public static function find_by_item( $item_id ) {
+		$item_id = (string) $item_id;
+		if ( '' === $item_id ) {
+			return '';
+		}
+		foreach ( SAL_Plugin::rules() as $r ) {
+			$k = self::item_key( self::get( $r['id'] )['source'] );
+			if ( $k && substr( $k, strpos( $k, '.' ) + 1 ) === $item_id ) {
+				return $r['id'];
+			}
+		}
+		return '';
 	}
 
 	public static function has( $rule_id ) {
@@ -55,6 +80,7 @@ final class SAL_Details {
 			'description' => mb_substr( sanitize_textarea_field( isset( $d['description'] ) ? $d['description'] : '' ), 0, 8000 ),
 			'specs'       => mb_substr( sanitize_textarea_field( isset( $d['specs'] ) ? $d['specs'] : '' ), 0, 4000 ),
 			'source'      => esc_url_raw( isset( $d['source'] ) ? trim( $d['source'] ) : '', array( 'http', 'https' ) ),
+			'commission'  => sanitize_text_field( isset( $d['commission'] ) ? $d['commission'] : '' ),
 			'updated'     => current_time( 'mysql' ),
 		);
 		update_option( self::PREFIX . sanitize_key( $rule_id ), $clean, false );
@@ -261,6 +287,9 @@ JS;
 			}
 		}
 
+		if ( ! isset( $in['commission'] ) ) {
+			$in['commission'] = self::get( $rid )['commission'];
+		}
 		self::put( $rid, $in );
 		wp_safe_redirect( admin_url( 'admin.php?page=' . self::SLUG . '&saved=1&rule=' . $rid ) );
 		exit;
@@ -276,7 +305,7 @@ JS;
 		foreach ( $rules as $r ) {
 			$k    = SAL_Plugin::split_keywords( $r['keywords'] );
 			$src  = self::get( $r['id'] )['source'];
-			$item = preg_match( '/i\.(\d+)\.(\d+)/', (string) $src, $mm ) ? $mm[1] . '.' . $mm[2] : '';
+			$item = self::item_key( $src );
 			$names[ $r['id'] ] = array( 'name' => $k ? $k[0] : $r['keywords'], 'all' => $r['keywords'], 'has' => self::has( $r['id'] ), 'item' => $item );
 			if ( $r['id'] === $sel ) {
 				$sel_url = $r['url'];
@@ -382,7 +411,7 @@ JS;
 						<textarea name="description" id="sal-d-desc" rows="10"><?php echo esc_textarea( $detail['description'] ); ?></textarea>
 
 						<input type="hidden" name="source" id="sal-d-source" value="<?php echo esc_attr( $detail['source'] ); ?>">
-						<?php if ( $detail['updated'] ) : ?><p class="description">Terakhir diperbarui: <?php echo esc_html( $detail['updated'] ); ?><?php echo $detail['source'] ? ' · <a href="' . esc_url( $detail['source'] ) . '" target="_blank" rel="noopener">buka listing</a>' : ''; ?></p><?php endif; ?>
+						<?php if ( $detail['updated'] ) : ?><p class="description">Terakhir diperbarui: <?php echo esc_html( $detail['updated'] ); ?><?php echo $detail['commission'] ? ' · Komisi: ' . esc_html( $detail['commission'] ) : ''; ?><?php echo $detail['source'] ? ' · <a href="' . esc_url( $detail['source'] ) . '" target="_blank" rel="noopener">buka listing</a>' : ''; ?></p><?php endif; ?>
 						<?php submit_button( 'Simpan detail produk' ); ?>
 					</form>
 				</div>
@@ -403,7 +432,7 @@ JS;
 
 			// Tebak produk yang cocok berdasarkan kata di judul listing.
 			function byItem(src) {
-				const m = String(src || '').match(/i\.(\d+)\.(\d+)/);
+				const m = String(src || '').match(/i\.(\d+)\.(\d+)/) || String(src || '').match(/\/product\/(\d+)\/(\d+)/);
 				if (!m) return null;
 				const o = Array.from(sel.options).find(o => o.dataset.item === m[1] + '.' + m[2]);
 				return o ? o.value : null;
