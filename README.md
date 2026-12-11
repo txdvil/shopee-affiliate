@@ -23,6 +23,8 @@ Setiap website mengatur profilnya sendiri di **Shopee Linker → Generate Artike
 
 Profil menentukan deskripsi website untuk AI, gaya penulisan, jenis artikel, sumber riset, dan cara **Saran Produk** mendeteksi produk (daftar merek, kata pemicu seperti "album" atau "sunscreen", dan wajib/tidaknya nomor model). Semuanya bisa ditimpa per website.
 
+Selain merek dan kata pemicu, Saran Produk juga mendeteksi **produk umum** tanpa merek: kata benda barang (±200 bawaan: gelas, tas, sepatu, sunscreen, kabel data, payung, dll.) plus 1–2 kata penjelas sesudahnya. Contoh: "gelas kaca", "tas ransel kulit", "kabel data type c". Kata sambung dan kata promosi (yang, untuk, murah, terbaik) tidak ikut. Daftar barang bisa diedit atau dimatikan di **Saran Produk → Pengaturan deteksi**.
+
 ## Integrasi ekstensi Chrome Cari Komisi
 
 Ekstensi [Cari Komisi](https://github.com/txdvil/cari-komisi) (v0.2.0+) membuat link affiliate resmi dengan login Shopee Affiliate di browser Anda, lalu mengirimnya langsung ke plugin ini. Tidak perlu lagi bolak-balik ke halaman Link Khusus.

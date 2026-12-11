@@ -40,6 +40,8 @@ final class SAL_Suggest {
 			'brands'        => isset( $in['brands'] ) ? sanitize_textarea_field( $in['brands'] ) : '',
 			'triggers'      => isset( $in['triggers'] ) ? sanitize_textarea_field( $in['triggers'] ) : '',
 			'require_model' => empty( $in['require_model'] ) ? 0 : 1,
+			'generic'       => isset( $in['generic'] ) ? sanitize_textarea_field( $in['generic'] ) : '',
+			'generic_on'    => empty( $in['generic_on'] ) ? 0 : 1,
 		), false );
 		wp_safe_redirect( admin_url( 'admin.php?page=' . self::SLUG . '&cfg=1' ) );
 		exit;
@@ -213,6 +215,57 @@ final class SAL_Suggest {
 		}, $words ) );
 	}
 
+	/** Kata yang tidak boleh jadi penjelas produk umum ("gelas yang", "tas murah", "sepatu untuk"). */
+	private static function generic_stop_re() {
+		return 'yang|yg|ini|itu|tsb|tersebut|untuk|utk|buat|bagi|dengan|dgn|dan|atau|serta|di|ke|dari|pada|dalam|oleh|ada|adalah|ialah|bisa|dapat|juga|pun|lagi|sangat|lebih|kurang|paling|amat|cukup|terlalu|akan|sudah|telah|sedang|masih|belum|tidak|tak|bukan|jangan|harus|perlu|jadi|menjadi|saat|ketika|waktu|kita|kami|kamu|anda|mereka|saya|aku|dia|ia|beliau|agar|supaya|karena|sebab|seperti|bagaikan|sehingga|maka|kalau|jika|bila|apabila|setelah|sebelum|sambil|hingga|sampai|namun|tapi|tetapi|hanya|cuma|banyak|sedikit|sering|jarang|biasa|biasanya|semua|setiap|tiap|beberapa|berbagai|macam|jenis|model|merek|produk|barang|item|harga|murah|mahal|termurah|terbaik|terbaru|terlaris|terpopuler|bagus|keren|lucu|unik|cantik|enak|favorit|populer|viral|hits|wajib|rekomendasi|original|ori|asli|resmi|baru|lama|nya|ya|kok|sih|dong|deh|pula|saja|aja|satu|dua|tiga|empat|lima|pertama|kedua|sini|situ|sana|begitu|begini|apa|siapa|mana|kenapa|mengapa|bagaimana|berapa|pakai|dipakai|memakai|menggunakan|digunakan|beli|membeli|dibeli|jual|dijual|menjual|tersedia|cocok|bikin|membuat|dibuat|punya|memiliki|mempunyai|dibawa|membawa|bawa|milik|seharga|mulai|sekitar|kira|hampir|tentu|memang|benar|sekali|banget|lain|lainnya|sendiri|tersebut|kembali|bersama|sama|antara|tanpa|sejak|selama|tentang|mengenai|terhadap|berikut|seperti|misalnya|contohnya|online|shopee|tokopedia|indonesia|jepang|korea';
+	}
+
+	/**
+	 * Produk umum: "kata benda + 1-2 kata penjelas" (gelas kaca, tas ransel kulit).
+	 * Mengembalikan setiap awalan bermakna (gelas kaca bening -> "gelas kaca" dan "gelas kaca bening"),
+	 * supaya frasa inti yang sering muncul naik ke atas daftar.
+	 *
+	 * @param array $spans Rentang teks yang sudah tertangkap mode merek/pemicu (dilewati).
+	 * @return string[]
+	 */
+	public static function extract_generic( $text, $generic_re, array $spans = array() ) {
+		if ( '' === $generic_re ) {
+			return array();
+		}
+		// Penjelas: kata biasa, ukuran/varian (500ml, 1L, type c). Angka saja tidak dipakai ("gelas 2 buah").
+		$mod = '(?!(?:' . self::generic_stop_re() . ')(?![\p{L}\p{N}]))(?=[\p{L}\p{N}\-]*\p{L})[\p{L}\p{N}][\p{L}\p{N}\-]{0,15}';
+		$re  = '/(?<![\p{L}\p{N}])(?i:(' . $generic_re . '))((?:[ \t]+(?i:' . $mod . ')){0,2})(?![\p{L}\p{N}])/u';
+		$out = array();
+		if ( ! preg_match_all( $re, $text, $m, PREG_SET_ORDER | PREG_OFFSET_CAPTURE ) ) {
+			return $out;
+		}
+		foreach ( $m as $hit ) {
+			$st = $hit[0][1];
+			$en = $st + strlen( $hit[0][0] );
+			foreach ( $spans as $sp ) {
+				if ( $st < $sp[1] && $en > $sp[0] ) {
+					continue 2; // sudah tertangkap sebagai merek/pemicu (tas Muji, payung Totoro)
+				}
+			}
+			// Kata benda ditulis huruf kecil; penjelas berhuruf kapital (nama merek) dibiarkan apa adanya.
+			$noun = mb_strtolower( preg_replace( '/\s+/u', ' ', $hit[1][0] ), 'UTF-8' );
+			$mods = array();
+			foreach ( preg_split( '/\s+/u', trim( $hit[2][0] ), -1, PREG_SPLIT_NO_EMPTY ) as $w ) {
+				$mods[] = preg_match( '/^\p{Lu}\p{Ll}*$/u', $w ) && ! preg_match( '/^\p{Lu}/u', $hit[1][0] ) ? $w : ( preg_match( '/\p{Ll}/u', $w ) ? mb_strtolower( $w, 'UTF-8' ) : $w );
+			}
+			// Kata benda dua kata (botol minum, rice cooker) sudah cukup spesifik untuk berdiri sendiri.
+			if ( false !== strpos( $noun, ' ' ) ) {
+				$out[] = $noun;
+			}
+			$name = $noun;
+			foreach ( $mods as $w ) {
+				$name .= ' ' . $w;
+				$out[] = $name;
+			}
+		}
+		return $out;
+	}
+
 	/** Token yang wajar muncul di nama model setelah merek. */
 	private static function model_token_re() {
 		return '(?:(?!Rp)[A-Za-z]{0,6}\d[A-Za-z0-9+]{0,8}|Pro\+?|Max|Ultra|Plus|Lite|Mini|SE|FE|Neo|Note|Edge|GT|Turbo|Prime|Power|Play|Active|Air|Fold\d?|Flip\d?|Pad|Buds|Band|Watch|Tab|NFC|5G|4G|Gen\s?\d)';
@@ -226,7 +279,7 @@ final class SAL_Suggest {
 	 *
 	 * @return string[] Nama-nama mentah (belum digabung).
 	 */
-	public static function extract( $text, $brand_re, $require_model = true, $trigger_re = '' ) {
+	public static function extract( $text, $brand_re, $require_model = true, $trigger_re = '', &$spans_out = null ) {
 		$stop  = self::stop_re();
 		$cap   = '(?!(?:' . $stop . ')\b)(?:[A-Z][\p{L}\'’]{0,15}|\d[\p{L}\d+]*)';
 		$tok   = $require_model ? '(?i:' . self::model_token_re() . ')' : '(?:(?i:' . self::model_token_re() . ')|' . $cap . ')';
@@ -280,11 +333,13 @@ final class SAL_Suggest {
 					}
 					$name = trim( preg_replace( '/\s+/u', ' ', $hit[0][0] ) );
 					if ( mb_strlen( $name, 'UTF-8' ) <= 60 ) {
-						$out[] = $name;
+						$out[]   = $name;
+						$spans[] = array( $st, $en );
 					}
 				}
 			}
 		}
+		$spans_out = $spans;
 		return $out;
 	}
 
@@ -316,6 +371,7 @@ final class SAL_Suggest {
 		$cfg        = SAL_Niche::suggest_settings();
 		$brand_re   = self::alt_re( (array) self::brands() );
 		$trigger_re = self::alt_re( (array) self::triggers() );
+		$generic_re = ! empty( $cfg['generic_on'] ) ? self::alt_re( (array) apply_filters( 'sal_suggest_generic', $cfg['generic'] ) ) : '';
 
 		$post_types = (array) SAL_Plugin::settings()['post_types'];
 		$ids        = get_posts( array(
@@ -335,7 +391,10 @@ final class SAL_Suggest {
 			$p    = get_post( $pid );
 			$text = $p->post_title . "\n" . wp_strip_all_tags( strip_shortcodes( $p->post_content ) );
 			$text = html_entity_decode( $text, ENT_QUOTES, 'UTF-8' );
-			foreach ( self::extract( $text, $brand_re, $cfg['require_model'], $trigger_re ) as $name ) {
+			$spans = array();
+			$found = self::extract( $text, $brand_re, $cfg['require_model'], $trigger_re, $spans );
+			$found = array_merge( $found, self::extract_generic( $text, $generic_re, $spans ) );
+			foreach ( $found as $name ) {
 				$k = self::norm( $name );
 				if ( isset( $existing[ $k ] ) ) {
 					continue;
@@ -555,7 +614,7 @@ final class SAL_Suggest {
 			?>
 			<?php if ( ! empty( $_GET['cfg'] ) ) : ?><div class="notice notice-success is-dismissible"><p>Pengaturan deteksi disimpan. Klik <strong>Pindai artikel</strong> untuk memakai pengaturan baru.</p></div><?php endif; ?>
 			<details style="background:#fff;border:1px solid #dcdcde;border-radius:6px;padding:10px 14px;margin:0 0 12px">
-				<summary style="cursor:pointer"><strong>Pengaturan deteksi</strong> · profil <?php echo esc_html( $preset['label'] ); ?> · <?php echo (int) count( $cfg['brands'] ); ?> merek, <?php echo (int) count( $cfg['triggers'] ); ?> kata pemicu<?php echo $cfg['require_model'] ? ', wajib nomor model' : ''; ?></summary>
+				<summary style="cursor:pointer"><strong>Pengaturan deteksi</strong> · profil <?php echo esc_html( $preset['label'] ); ?> · <?php echo (int) count( $cfg['brands'] ); ?> merek, <?php echo (int) count( $cfg['triggers'] ); ?> kata pemicu<?php echo $cfg['generic_on'] ? ', ' . (int) count( $cfg['generic'] ) . ' produk umum' : ''; ?><?php echo $cfg['require_model'] ? ', wajib nomor model' : ''; ?></summary>
 				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-top:10px">
 					<?php wp_nonce_field( 'sal_suggest_settings' ); ?>
 					<input type="hidden" name="action" value="sal_suggest_settings">
@@ -565,6 +624,9 @@ final class SAL_Suggest {
 					<p><label for="sal-s-trig"><strong>Kata pemicu</strong> (satu per baris). Mendeteksi pola <em>pemicu + Nama berhuruf kapital</em>, misalnya "album PERFECT STORM" atau "lightstick TXT".</label>
 						<textarea id="sal-s-trig" name="triggers" rows="4" class="large-text code" placeholder="Kosong = bawaan profil (<?php echo (int) count( $preset['triggers'] ); ?> kata)"><?php echo esc_textarea( isset( $custom['triggers'] ) ? $custom['triggers'] : '' ); ?></textarea>
 						<a href="#" class="sal-fill" data-t="sal-s-trig" data-v="<?php echo esc_attr( implode( "\n", $preset['triggers'] ) ); ?>">Isi dari bawaan untuk diedit</a></p>
+					<p><label><input type="checkbox" name="generic_on" value="1" <?php checked( $cfg['generic_on'] ); ?>> <strong>Deteksi produk umum</strong></label> (satu per baris). Mendeteksi pola <em>barang + 1-2 kata penjelas</em> tanpa merek, misalnya "gelas kaca", "tas ransel kulit", atau "kabel data type".</p>
+					<p><textarea id="sal-s-gen" name="generic" rows="4" class="large-text code" placeholder="Kosong = daftar bawaan (<?php echo (int) count( SAL_Niche::generic_products() ); ?> barang)"><?php echo esc_textarea( isset( $custom['generic'] ) ? $custom['generic'] : '' ); ?></textarea>
+						<a href="#" class="sal-fill" data-t="sal-s-gen" data-v="<?php echo esc_attr( implode( "\n", SAL_Niche::generic_products() ) ); ?>">Isi dari bawaan untuk diedit</a></p>
 					<p><label><input type="checkbox" name="require_model" value="1" <?php checked( $cfg['require_model'] ); ?>> Wajib ada nomor model (cocok untuk gadget; matikan untuk snack, kosmetik, merchandise, dll.)</label></p>
 					<?php submit_button( 'Simpan pengaturan deteksi', 'secondary', 'submit', false ); ?>
 				</form>

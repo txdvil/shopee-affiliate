@@ -225,7 +225,47 @@ final class SAL_Niche {
 			'brands'        => isset( $o['brands'] ) && '' !== trim( $o['brands'] ) ? self::lines( $o['brands'] ) : $p['brands'],
 			'triggers'      => isset( $o['triggers'] ) && '' !== trim( $o['triggers'] ) ? self::lines( $o['triggers'] ) : $p['triggers'],
 			'require_model' => isset( $o['require_model'] ) ? (bool) $o['require_model'] : (bool) $p['require_model'],
+			'generic'       => isset( $o['generic'] ) && '' !== trim( $o['generic'] ) ? self::lines( $o['generic'] ) : self::generic_products(),
+			'generic_on'    => isset( $o['generic_on'] ) ? (bool) $o['generic_on'] : true,
 			'custom'        => $o,
+		);
+	}
+
+	/**
+	 * Kata benda barang yang umum dijual di Shopee. Dideteksi sebagai "kata benda + 1-2 kata penjelas"
+	 * (gelas kaca, tas ransel kulit, kabel data type c), tanpa perlu merek atau huruf kapital.
+	 */
+	public static function generic_products() {
+		return array(
+			// Dapur & rumah
+			'gelas', 'cangkir', 'mug', 'piring', 'mangkok', 'mangkuk', 'sendok', 'garpu', 'sumpit', 'pisau', 'talenan', 'panci', 'wajan',
+			'teflon', 'spatula', 'rice cooker', 'magic com', 'air fryer', 'blender', 'mixer', 'oven', 'microwave', 'kompor', 'dispenser',
+			'teko', 'ketel', 'termos', 'tumbler', 'botol minum', 'kotak makan', 'lunch box', 'toples', 'wadah', 'rak', 'lemari', 'keranjang',
+			'ember', 'sapu', 'alat pel', 'vacuum cleaner', 'setrika', 'jemuran', 'gantungan baju', 'hanger', 'sprei', 'bantal', 'guling',
+			'selimut', 'handuk', 'karpet', 'gorden', 'tirai', 'lampu', 'kipas angin', 'humidifier', 'diffuser', 'jam dinding', 'cermin',
+			'vas bunga', 'pot', 'kursi', 'meja', 'kasur', 'tikar',
+			// Fashion
+			'tas', 'ransel', 'dompet', 'sepatu', 'sandal', 'sneakers', 'kaos', 'kemeja', 'jaket', 'hoodie', 'sweater', 'cardigan', 'celana',
+			'rok', 'dress', 'gamis', 'hijab', 'kerudung', 'topi', 'kacamata', 'jam tangan', 'kaos kaki', 'ikat pinggang', 'gelang', 'kalung',
+			'anting', 'cincin', 'jepit rambut', 'piyama', 'syal',
+			// Kecantikan & perawatan
+			'sunscreen', 'sunblock', 'serum', 'toner', 'moisturizer', 'pelembab', 'facial wash', 'sabun cuci muka', 'masker wajah', 'sheet mask',
+			'lip tint', 'lip balm', 'lipstik', 'bedak', 'cushion', 'foundation', 'maskara', 'eyeliner', 'parfum', 'shampoo', 'sampo',
+			'conditioner', 'body lotion', 'sabun mandi', 'deodoran', 'sikat gigi', 'pasta gigi', 'catokan', 'hair dryer', 'sisir',
+			// Perjalanan
+			'koper', 'tas travel', 'bantal leher', 'payung', 'jas hujan', 'tas selempang', 'pouch', 'colokan universal', 'adaptor', 'powerbank',
+			'power bank', 'botol lipat',
+			// Aksesori gadget & elektronik
+			'casing', 'softcase', 'tempered glass', 'anti gores', 'kabel data', 'charger', 'earphone', 'headset', 'headphone', 'speaker',
+			'mouse', 'keyboard', 'webcam', 'tripod', 'ring light', 'flashdisk', 'kartu memori', 'memory card', 'hardisk', 'smartwatch',
+			'holder hp', 'stand hp', 'stand laptop', 'tas laptop', 'mic', 'mikrofon', 'stop kontak', 'baterai',
+			// Hobi, anak, buku
+			'mainan', 'boneka', 'puzzle', 'buku', 'novel', 'komik', 'pulpen', 'pensil', 'stiker', 'gantungan kunci', 'figure', 'poster',
+			'album foto', 'photocard', 'binder', 'lightstick',
+			// Makanan & minuman
+			'kopi', 'teh', 'cokelat', 'coklat', 'snack', 'keripik', 'mie instan', 'ramen instan', 'saus', 'bumbu', 'madu', 'susu',
+			// Olahraga
+			'matras yoga', 'dumbel', 'dumbbell', 'tali skipping', 'helm', 'sarung tangan', 'raket',
 		);
 	}
 
