@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class SAL_Tracking {
 
-	const DB_VERSION = 1;
+	const DB_VERSION = 2;
 	const OPT        = 'sal_track_settings';
 	const SLUG       = 'shopee-auto-linker-stats';
 	const CRON       = 'sal_track_cleanup';
@@ -59,6 +59,7 @@ final class SAL_Tracking {
 			url varchar(255) NOT NULL DEFAULT '',
 			visitor char(16) NOT NULL DEFAULT '',
 			device varchar(8) NOT NULL DEFAULT '',
+			src varchar(8) NOT NULL DEFAULT '',
 			PRIMARY KEY  (id),
 			KEY clicked_at (clicked_at),
 			KEY rule_id (rule_id),
@@ -116,7 +117,7 @@ final class SAL_Tracking {
 (function(){var E=<?php echo wp_json_encode( $endpoint ); ?>,P=<?php echo (int) $post_id; ?>,R=/(^|\.)(shopee\.co\.id|shope\.ee|shp\.ee)$/i;
 function h(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;var u;try{u=new URL(a.href,location.href);}catch(x){return;}
 if(!a.hasAttribute('data-sal')&&!R.test(u.hostname))return;if(e.type==='auxclick'&&e.button!==1)return;
-var d=new URLSearchParams();d.append('r',a.getAttribute('data-sal')||'');d.append('p',P);d.append('u',a.href.slice(0,255));
+var d=new URLSearchParams();d.append('r',a.getAttribute('data-sal')||'');d.append('p',P);d.append('u',a.href.slice(0,255));d.append('s',a.getAttribute('data-sal-src')||'');
 if(navigator.sendBeacon){navigator.sendBeacon(E,d);}else{try{fetch(E,{method:'POST',body:d,keepalive:true,credentials:'omit'});}catch(x){}}}
 document.addEventListener('click',h,true);document.addEventListener('auxclick',h,true);})();
 </script>
@@ -148,6 +149,7 @@ document.addEventListener('click',h,true);document.addEventListener('auxclick',h
 		$rid     = sanitize_key( (string) $req->get_param( 'r' ) );
 		$post_id = absint( $req->get_param( 'p' ) );
 		$url     = esc_url_raw( substr( (string) $req->get_param( 'u' ), 0, 255 ), array( 'http', 'https' ) );
+		$src     = preg_replace( '/[^a-z\-]/', '', strtolower( substr( (string) $req->get_param( 's' ), 0, 8 ) ) );
 
 		// Cocokkan ke produk di daftar (via id atau URL).
 		$rule = null;
@@ -185,6 +187,7 @@ document.addEventListener('click',h,true);document.addEventListener('auxclick',h
 			'url'        => $rule ? $rule['url'] : $url,
 			'visitor'    => $visitor,
 			'device'     => preg_match( '/Mobi|Android|iPhone|iPad/i', $ua ) ? 'mobile' : 'desktop',
+			'src'        => $src,
 		) );
 
 		return new WP_REST_Response( null, 204 );
@@ -210,7 +213,7 @@ document.addEventListener('click',h,true);document.addEventListener('auxclick',h
 		$off   = (int) round( (float) get_option( 'gmt_offset', 0 ) * HOUR_IN_SECONDS );
 
 		// phpcs:disable
-		$totals = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) clicks, COUNT(DISTINCT visitor) uniq, SUM(device='mobile') mobile FROM {$t} WHERE clicked_at >= %s", $since ), ARRAY_A );
+		$totals = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) clicks, COUNT(DISTINCT visitor) uniq, SUM(device='mobile') mobile, SUM(src LIKE 'card%') cards FROM {$t} WHERE clicked_at >= %s", $since ), ARRAY_A );
 		$daily  = $wpdb->get_results( $wpdb->prepare( "SELECT DATE(DATE_ADD(clicked_at, INTERVAL %d SECOND)) d, COUNT(*) c FROM {$t} WHERE clicked_at >= %s GROUP BY d ORDER BY d", $off, $since ), ARRAY_A );
 		$prods  = $wpdb->get_results( $wpdb->prepare( "SELECT rule_id, MAX(url) url, COUNT(*) c, COUNT(DISTINCT visitor) u FROM {$t} WHERE clicked_at >= %s GROUP BY rule_id, IF(rule_id='', url, '') ORDER BY c DESC LIMIT 30", $since ), ARRAY_A );
 		$posts  = $wpdb->get_results( $wpdb->prepare( "SELECT post_id, COUNT(*) c, COUNT(DISTINCT visitor) u, COUNT(DISTINCT rule_id) p FROM {$t} WHERE clicked_at >= %s GROUP BY post_id ORDER BY c DESC LIMIT 30", $since ), ARRAY_A );
@@ -345,7 +348,7 @@ document.addEventListener('click',h,true);document.addEventListener('auxclick',h
 			<?php if ( empty( $s['enabled'] ) ) : ?><div class="notice notice-warning"><p>Pelacakan sedang <strong>nonaktif</strong>.</p></div><?php endif; ?>
 
 			<style>
-				.sal-kpis{display:grid;grid-template-columns:repeat(4,minmax(140px,1fr));gap:12px;margin:14px 0}
+				.sal-kpis{display:grid;grid-template-columns:repeat(5,minmax(130px,1fr));gap:12px;margin:14px 0}
 				.sal-kpi{background:#fff;border:1px solid #dcdcde;border-radius:6px;padding:12px 14px}
 				.sal-kpi b{display:block;font-size:24px;line-height:1.2;margin-top:2px}
 				.sal-kpi span{color:#646970;font-size:12px}
@@ -369,6 +372,7 @@ document.addEventListener('click',h,true);document.addEventListener('auxclick',h
 				<div class="sal-kpi"><span>Klik unik (per hari)</span><b><?php echo number_format_i18n( (int) $tot['uniq'] ); ?></b></div>
 				<div class="sal-kpi"><span>Rata-rata per hari</span><b><?php echo number_format_i18n( $clk / $days, 1 ); ?></b></div>
 				<div class="sal-kpi"><span>Dari HP</span><b><?php echo $clk ? round( (int) $tot['mobile'] / $clk * 100 ) : 0; ?>%</b></div>
+				<div class="sal-kpi"><span>Dari kartu produk</span><b><?php echo $clk ? round( (int) $tot['cards'] / $clk * 100 ) : 0; ?>%</b></div>
 			</div>
 
 			<div class="sal-box">

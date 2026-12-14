@@ -25,6 +25,17 @@ Profil menentukan deskripsi website untuk AI, gaya penulisan, jenis artikel, sum
 
 Selain merek dan kata pemicu, Saran Produk juga mendeteksi **produk umum** tanpa merek: kata benda barang (±200 bawaan: gelas, tas, sepatu, sunscreen, kabel data, payung, dll.) plus 1–2 kata penjelas sesudahnya. Contoh: "gelas kaca", "tas ransel kulit", "kabel data type c". Kata sambung dan kata promosi (yang, untuk, murah, terbaik) tidak ikut. Daftar barang bisa diedit atau dimatikan di **Saran Produk → Pengaturan deteksi**.
 
+## Kartu produk di artikel
+
+Menu **Shopee Linker → Kartu Produk**. Menampilkan produk dari daftar Anda di dalam artikel:
+
+- **Kartu di tengah**: kartu tunggal (A) atau strip ringkas (C), setelah paragraf ke-N (bawaan 3, hanya untuk artikel minimal 5 paragraf).
+- **Rekomendasi** (B): 3 produk sebelum judul *Kesimpulan / Penutup / Akhir kata*, atau di akhir artikel. Di HP tampil sebagai baris geser.
+
+Produk yang disebut di artikel didahulukan. Kalau kurang, diambil dari produk yang sering muncul di artikel lain dengan kategori yang sama, lalu acak (berganti tiap hari, yang punya gambar didahulukan). Gambar, judul, dan harga dari Detail Produk. Klik tercatat di Statistik Klik, termasuk persentase klik yang berasal dari kartu.
+
+Shortcode untuk posisi manual: `[shopee_card]`, `[shopee_card produk="Gelas Kaca"]`, `[shopee_card gaya="c" produk="..."]`, `[shopee_card gaya="b" jumlah="4" judul="..."]`. Kartu bisa disembunyikan per artikel lewat kotak *Shopee Auto Linker* di editor.
+
 ## Integrasi ekstensi Chrome Cari Komisi
 
 Ekstensi [Cari Komisi](https://github.com/txdvil/cari-komisi) (v0.2.0+) membuat link affiliate resmi dengan login Shopee Affiliate di browser Anda, lalu mengirimnya langsung ke plugin ini. Tidak perlu lagi bolak-balik ke halaman Link Khusus.
@@ -76,4 +87,5 @@ Baris siap salin ada di WordPress masing-masing → **Shopee Linker → Update P
 | `includes/class-sal-tracking.php` | Pelacakan klik & statistik |
 | `includes/class-sal-suggest.php` | Saran produk dari artikel + widget Dashboard |
 | `includes/class-sal-updater.php` | Update otomatis dari GitHub Releases |
+| `includes/class-sal-cards.php` | Kartu produk di tengah/akhir artikel, shortcode `[shopee_card]` |
 | `includes/class-sal-ext.php` | Integrasi ekstensi Cari Komisi: REST, kode pairing, Antrean |

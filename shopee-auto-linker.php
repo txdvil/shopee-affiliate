@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Shopee Auto Affiliate Linker
  * Description:       Otomatis menautkan nama produk di artikel ke link affiliate Shopee, plus generator artikel AI, pelacakan klik, dan saran produk. Bisa diatur per website (gadget, Jepang, K-Pop, dll.).
- * Version:           1.10.0
+ * Version:           1.11.0
  * Requires PHP:      7.4
  * Author:            GwiGwi
  * License:           GPL-2.0-or-later
@@ -64,6 +64,9 @@ final class SAL_Plugin {
 		}
 		if ( class_exists( 'SAL_Ext' ) ) {
 			SAL_Ext::uninstall();
+		}
+		if ( class_exists( 'SAL_Cards' ) ) {
+			SAL_Cards::uninstall();
 		}
 	}
 
@@ -854,7 +857,8 @@ TWS Soundcore P40i | Soundcore P40i,https://s.shopee.co.id/KlMnO789,</pre>
 	public static function render_meta_box( $post ) {
 		wp_nonce_field( 'sal_meta', 'sal_meta_nonce' );
 		?>
-		<label><input type="checkbox" name="sal_disable" value="1" <?php checked( (bool) get_post_meta( $post->ID, self::META_DISABLE, true ) ); ?>> Matikan auto link di artikel ini</label>
+		<label><input type="checkbox" name="sal_disable" value="1" <?php checked( (bool) get_post_meta( $post->ID, self::META_DISABLE, true ) ); ?>> Matikan auto link di artikel ini</label><br>
+		<label><input type="checkbox" name="sal_no_cards" value="1" <?php checked( (bool) get_post_meta( $post->ID, '_sal_no_cards', true ) ); ?>> Sembunyikan kartu produk</label>
 		<?php
 	}
 
@@ -870,6 +874,11 @@ TWS Soundcore P40i | Soundcore P40i,https://s.shopee.co.id/KlMnO789,</pre>
 		} else {
 			delete_post_meta( $post_id, self::META_DISABLE );
 		}
+		if ( ! empty( $_POST['sal_no_cards'] ) ) {
+			update_post_meta( $post_id, '_sal_no_cards', 1 );
+		} else {
+			delete_post_meta( $post_id, '_sal_no_cards' );
+		}
 	}
 }
 
@@ -882,5 +891,6 @@ require_once __DIR__ . '/includes/class-sal-details.php';
 require_once __DIR__ . '/includes/class-sal-suggest.php';
 require_once __DIR__ . '/includes/class-sal-updater.php';
 require_once __DIR__ . '/includes/class-sal-ext.php';
+require_once __DIR__ . '/includes/class-sal-cards.php';
 SAL_Updater::init( __FILE__ );
 register_uninstall_hook( __FILE__, array( 'SAL_Plugin', 'uninstall' ) );
