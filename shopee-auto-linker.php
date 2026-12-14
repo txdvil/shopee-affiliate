@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Shopee Auto Affiliate Linker
  * Description:       Otomatis menautkan nama produk di artikel ke link affiliate Shopee, plus generator artikel AI, pelacakan klik, dan saran produk. Bisa diatur per website (gadget, Jepang, K-Pop, dll.).
- * Version:           1.11.0
+ * Version:           1.12.0
  * Requires PHP:      7.4
  * Author:            GwiGwi
  * License:           GPL-2.0-or-later
@@ -68,6 +68,9 @@ final class SAL_Plugin {
 		if ( class_exists( 'SAL_Cards' ) ) {
 			SAL_Cards::uninstall();
 		}
+		if ( class_exists( 'SAL_MCP' ) ) {
+			SAL_MCP::uninstall();
+		}
 	}
 
 	/* ------------------------------------------------------------------ */
@@ -117,6 +120,17 @@ final class SAL_Plugin {
 	/** ID produk baru: selalu huruf kecil & angka (aman untuk sanitize_key). */
 	public static function new_id() {
 		return 'r' . strtolower( wp_generate_password( 8, false, false ) );
+	}
+
+	/** Aktifkan/nonaktifkan satu produk. */
+	public static function set_active( $id, $active ) {
+		$rules = self::rules();
+		foreach ( $rules as $i => $r ) {
+			if ( $r['id'] === $id ) {
+				$rules[ $i ]['active'] = $active ? 1 : 0;
+			}
+		}
+		self::save_rules( $rules );
 	}
 
 	private static function save_rules( array $rules ) {
@@ -892,5 +906,6 @@ require_once __DIR__ . '/includes/class-sal-suggest.php';
 require_once __DIR__ . '/includes/class-sal-updater.php';
 require_once __DIR__ . '/includes/class-sal-ext.php';
 require_once __DIR__ . '/includes/class-sal-cards.php';
+require_once __DIR__ . '/includes/class-sal-mcp.php';
 SAL_Updater::init( __FILE__ );
 register_uninstall_hook( __FILE__, array( 'SAL_Plugin', 'uninstall' ) );

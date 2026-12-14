@@ -36,6 +36,18 @@ Produk yang disebut di artikel didahulukan. Kalau kurang, diambil dari produk ya
 
 Shortcode untuk posisi manual: `[shopee_card]`, `[shopee_card produk="Gelas Kaca"]`, `[shopee_card gaya="c" produk="..."]`, `[shopee_card gaya="b" jumlah="4" judul="..."]`. Kartu bisa disembunyikan per artikel lewat kotak *Shopee Auto Linker* di editor.
 
+## Konektor Claude (MCP)
+
+Menu **Shopee Linker → Konektor Claude**. Menghubungkan plugin ke Claude supaya Anda bisa bertanya dan memberi perintah lewat chat.
+
+1. Centang **Aktifkan**, Simpan, lalu **Salin alamat** (bentuknya `https://situsanda/wp-json/sal/v1/mcp/<kunci>`).
+2. Di claude.ai: **Settings → Connectors → Add custom connector**, beri nama (mis. *Shopee Linker gwigwi*), tempel alamatnya. Tidak perlu OAuth.
+3. Ulangi untuk tiap website.
+
+Alat yang tersedia: `ringkasan_situs`, `daftar_produk`, `detail_produk`, `statistik_klik`, `saran_produk`, `artikel_menyebut_produk`, `artikel_tanpa_produk`, `antrean_produk`, dan (kalau *Boleh mengubah data* dicentang) `simpan_produk`, `ubah_status_produk`, `simpan_dari_antrean`, `abaikan_saran`. Alat yang mengubah data selalu menampilkan pratinjau nilai lama dan baru dulu, dan baru dijalankan setelah Anda setuju.
+
+Alamatnya berisi kunci rahasia; kalau tersebar, klik **Buat alamat baru**. Claude menghubungi website dari server Anthropic, jadi website harus publik lewat HTTPS. Pemeriksaan bot Anti Scraper Guard otomatis dilewati untuk alamat ini.
+
 ## Integrasi ekstensi Chrome Cari Komisi
 
 Ekstensi [Cari Komisi](https://github.com/txdvil/cari-komisi) (v0.2.0+) membuat link affiliate resmi dengan login Shopee Affiliate di browser Anda, lalu mengirimnya langsung ke plugin ini. Tidak perlu lagi bolak-balik ke halaman Link Khusus.
@@ -87,5 +99,6 @@ Baris siap salin ada di WordPress masing-masing → **Shopee Linker → Update P
 | `includes/class-sal-tracking.php` | Pelacakan klik & statistik |
 | `includes/class-sal-suggest.php` | Saran produk dari artikel + widget Dashboard |
 | `includes/class-sal-updater.php` | Update otomatis dari GitHub Releases |
+| `includes/class-sal-mcp.php` | Konektor Claude (server MCP, Streamable HTTP) |
 | `includes/class-sal-cards.php` | Kartu produk di tengah/akhir artikel, shortcode `[shopee_card]` |
 | `includes/class-sal-ext.php` | Integrasi ekstensi Cari Komisi: REST, kode pairing, Antrean |
