@@ -303,6 +303,13 @@ final class SAL_MCP {
 				'annotations' => array( 'readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false ),
 			);
 		}
+		$t[] = array(
+			'name'        => 'diagnosa_artikel',
+			'title'       => 'Diagnosa artikel',
+			'description' => 'Cek kenapa link/kartu Shopee tidak muncul di satu artikel: pengaturan tipe konten, produk yang cocok, uji penyisipan link pada isi artikel, daftar callback the_content, dan URL diagnosa (berlaku 30 menit) yang menampilkan komentar <!-- SAL-DEBUG --> di halaman.',
+			'inputSchema' => self::schema( array( 'artikel' => array( 'type' => 'string', 'description' => 'URL atau ID artikel.' ) ), array( 'artikel' ) ),
+			'annotations' => $ro,
+		);
 		return $t;
 	}
 
@@ -324,6 +331,7 @@ final class SAL_MCP {
 			'ubah_status_produk'      => 't_status',
 			'simpan_dari_antrean'     => 't_from_queue',
 			'abaikan_saran'           => 't_ignore',
+			'diagnosa_artikel'        => 't_diagnose',
 		);
 		$write = array( 't_save', 't_status', 't_from_queue', 't_ignore' );
 		if ( ! isset( $map[ $name ] ) || ( in_array( $map[ $name ], $write, true ) && empty( self::settings()['write'] ) ) ) {
@@ -342,6 +350,43 @@ final class SAL_MCP {
 			'content'           => array( array( 'type' => 'text', 'text' => wp_json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT ) ) ),
 			'structuredContent' => is_array( $data ) && $data ? $data : new stdClass(),
 			'isError'           => (bool) $is_error,
+		);
+	}
+
+	public static function t_diagnose( array $a ) {
+		$in  = isset( $a['artikel'] ) ? trim( (string) $a['artikel'] ) : '';
+		$pid = ctype_digit( $in ) ? (int) $in : url_to_postid( $in );
+		$p   = $pid ? get_post( $pid ) : null;
+		if ( ! $p ) {
+			return array( 'error' => 'Artikel tidak ditemukan: ' . $in );
+		}
+		$s     = SAL_Plugin::settings();
+		$raw   = get_option( SAL_Plugin::OPT_SETTINGS, array() );
+		$rules = array_column( array_filter( SAL_Plugin::rules(), static function ( $r ) {
+			return ! empty( $r['active'] ) && ! empty( $r['url'] ) && ! empty( $r['keywords'] );
+		} ), null, 'id' );
+		$cards = class_exists( 'SAL_Cards' ) ? SAL_Cards::settings() : array();
+		$found = $rules ? SAL_Cards::mentions( $p->post_content, $rules ) : array();
+		$names = array();
+		foreach ( array_slice( $found, 0, 10, true ) as $rid => $n ) {
+			if ( isset( $rules[ $rid ] ) ) {
+				$names[] = SAL_Plugin::split_keywords( $rules[ $rid ]['keywords'] )[0] . ' (' . (int) $n . 'x)';
+			}
+		}
+		$test = $rules ? SAL_Plugin::link_html( wpautop( $p->post_content ), $rules, $s ) : '';
+		$tok  = SAL_Debug::new_token();
+		return array(
+			'artikel'           => array( 'id' => $p->ID, 'judul' => get_the_title( $p ), 'tipe' => $p->post_type, 'status' => $p->post_status ),
+			'tipe_konten'       => array( 'tersimpan' => isset( $raw['post_types'] ) ? $raw['post_types'] : '(belum disimpan)', 'dipakai' => $s['post_types'] ),
+			'auto_link_mati'    => (bool) get_post_meta( $p->ID, SAL_Plugin::META_DISABLE, true ),
+			'kartu_disembunyikan' => (bool) get_post_meta( $p->ID, '_sal_no_cards', true ),
+			'kartu_aktif'       => ! empty( $cards['enabled'] ),
+			'produk_aktif'      => count( $rules ),
+			'produk_disebut'    => $names,
+			'uji_link_di_isi'   => substr_count( $test, 'data-sal=' ),
+			'callback_the_content' => SAL_Debug::callbacks(),
+			'url_diagnosa'      => add_query_arg( 'sal_debug', $tok, get_permalink( $p ) ),
+			'catatan'           => 'Buka url_diagnosa (tanpa login) lalu cari komentar <!-- SAL-DEBUG di akhir HTML. Jika the_content_dipanggil = 0, tema tidak memakai the_content. Jika tahap berhenti sebelum prioritas 20, ada filter lain yang memotong rantai.',
 		);
 	}
 

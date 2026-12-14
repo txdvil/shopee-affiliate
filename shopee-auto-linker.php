@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Shopee Auto Affiliate Linker
  * Description:       Otomatis menautkan nama produk di artikel ke link affiliate Shopee, plus generator artikel AI, pelacakan klik, dan saran produk. Bisa diatur per website (gadget, Jepang, K-Pop, dll.).
- * Version:           1.12.0
+ * Version:           1.12.1
  * Requires PHP:      7.4
  * Author:            GwiGwi
  * License:           GPL-2.0-or-later
@@ -94,7 +94,12 @@ final class SAL_Plugin {
 
 	public static function settings() {
 		$s = get_option( self::OPT_SETTINGS, array() );
-		return wp_parse_args( is_array( $s ) ? $s : array(), self::defaults() );
+		$s = wp_parse_args( is_array( $s ) ? $s : array(), self::defaults() );
+		// v1.12.1: tipe konten kosong = tidak ada artikel yang diproses. Pakai "post".
+		if ( empty( $s['post_types'] ) || ! is_array( $s['post_types'] ) ) {
+			$s['post_types'] = array( 'post' );
+		}
+		return $s;
 	}
 
 	public static function rules() {
@@ -221,24 +226,36 @@ final class SAL_Plugin {
 	/* Frontend: penautan otomatis                                        */
 	/* ------------------------------------------------------------------ */
 
+	/** Catat alasan untuk mode diagnosa (tidak berbuat apa-apa di luar mode itu). */
+	private static function why( $reason, $extra = array() ) {
+		if ( class_exists( 'SAL_Debug' ) && SAL_Debug::active() ) {
+			SAL_Debug::note( 'autolink', array_merge( array( 'hasil' => $reason, 'post' => get_the_ID() ), $extra ) );
+		}
+	}
+
 	public static function filter_content( $content ) {
 		if ( is_admin() || is_feed() || wp_doing_ajax() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+			self::why( 'dilewati: admin/feed/ajax/rest' );
 			return $content;
 		}
 		if ( ! is_singular() || '' === trim( (string) $content ) ) {
+			self::why( is_singular() ? 'dilewati: konten kosong' : 'dilewati: bukan halaman tunggal' );
 			return $content;
 		}
 
 		$post = get_post();
 		if ( ! $post ) {
+			self::why( 'dilewati: get_post() kosong' );
 			return $content;
 		}
 
 		$s = self::settings();
 		if ( ! in_array( $post->post_type, (array) $s['post_types'], true ) ) {
+			self::why( 'dilewati: tipe konten tidak dipilih', array( 'tipe' => $post->post_type, 'dipilih' => $s['post_types'] ) );
 			return $content;
 		}
 		if ( get_post_meta( $post->ID, self::META_DISABLE, true ) ) {
+			self::why( 'dilewati: auto link dimatikan di artikel ini' );
 			return $content;
 		}
 
@@ -246,16 +263,18 @@ final class SAL_Plugin {
 			return ! empty( $r['active'] ) && ! empty( $r['url'] ) && ! empty( $r['keywords'] );
 		} );
 		if ( ! $rules ) {
+			self::why( 'dilewati: tidak ada produk aktif' );
 			return $content;
 		}
 
 		$cache_key = 'sal_' . md5( $content . '|' . get_option( self::OPT_VERSION, '0' ) );
 		$cached    = get_transient( $cache_key );
-		if ( false !== $cached ) {
+		if ( false !== $cached && ! ( class_exists( 'SAL_Debug' ) && SAL_Debug::active() ) ) {
 			return $cached;
 		}
 
 		$result = self::link_html( $content, $rules, $s );
+		self::why( 'diproses', array( 'link' => substr_count( $result, 'data-sal=' ), 'panjang_masuk' => strlen( $content ) ) );
 		set_transient( $cache_key, $result, DAY_IN_SECONDS );
 		return $result;
 	}
@@ -907,5 +926,6 @@ require_once __DIR__ . '/includes/class-sal-updater.php';
 require_once __DIR__ . '/includes/class-sal-ext.php';
 require_once __DIR__ . '/includes/class-sal-cards.php';
 require_once __DIR__ . '/includes/class-sal-mcp.php';
+require_once __DIR__ . '/includes/class-sal-debug.php';
 SAL_Updater::init( __FILE__ );
 register_uninstall_hook( __FILE__, array( 'SAL_Plugin', 'uninstall' ) );
