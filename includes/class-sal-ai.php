@@ -52,6 +52,7 @@ final class SAL_AI {
 			'api_key'       => '',
 			'model'         => '',
 			'base_url'      => 'https://api.openai.com/v1',
+			'claude_base'   => '', // kosong = API resmi Anthropic; atau router kompatibel, mis. https://router.classai.id
 			'site_name'     => get_bloginfo( 'name' ),
 			'style'         => '',
 			'niche'         => '',
@@ -119,6 +120,7 @@ final class SAL_AI {
 			'api_key'     => $key,
 			'model'       => isset( $in['model'] ) ? sanitize_text_field( $in['model'] ) : '',
 			'base_url'    => isset( $in['base_url'] ) ? esc_url_raw( untrailingslashit( trim( $in['base_url'] ) ) ) : 'https://api.openai.com/v1',
+			'claude_base' => isset( $in['claude_base'] ) ? self::clean_claude_base( $in['claude_base'] ) : $old['claude_base'],
 			'site_name'   => isset( $in['site_name'] ) ? sanitize_text_field( $in['site_name'] ) : '',
 			'style'       => isset( $in['style'] ) ? sanitize_textarea_field( $in['style'] ) : '',
 
@@ -245,7 +247,14 @@ final class SAL_AI {
 					<th>Base URL (OpenAI)</th>
 					<td>
 						<input type="url" name="base_url" class="regular-text" value="<?php echo esc_attr( $s['base_url'] ); ?>">
-						<p class="description">Biarkan default untuk OpenAI. Bisa diganti ke layanan kompatibel OpenAI seperti OpenRouter atau DeepSeek.</p>
+						<p class="description">Biarkan default untuk OpenAI. Bisa diganti ke layanan kompatibel OpenAI seperti OpenRouter, DeepSeek, atau Classai Router (<code>https://router.classai.id/v1</code>).</p>
+					</td>
+				</tr>
+				<tr class="sal-anthropic-only">
+					<th>Base URL (Claude)</th>
+					<td>
+						<input type="url" name="claude_base" class="regular-text" value="<?php echo esc_attr( $s['claude_base'] ); ?>" placeholder="https://api.anthropic.com (kosong = resmi)">
+						<p class="description">Kosongkan untuk API resmi Anthropic. Isi bila memakai router yang mendukung format Anthropic Messages (<code>/v1/messages</code>), mis. <code>https://router.classai.id</code>, sama seperti di GwiGwi Paraphraser. Pakai API key dan nama model dari router tersebut. Riset internet hanya tersedia lewat API resmi.</p>
 					</td>
 				</tr>
 				<tr>
@@ -286,7 +295,7 @@ final class SAL_AI {
 			n.addEventListener('change',function(){var x=P[n.value];a.placeholder=x.about;st.placeholder=x.style;});
 			document.getElementById('sal-types-fill').addEventListener('click',function(e){e.preventDefault();t.value=P[n.value].types;});
 		})();
-		(function(){var p=document.getElementById('sal-provider');function t(){document.querySelectorAll('.sal-openai-only').forEach(function(r){r.style.display=p.value==='openai'?'':'none';});}p.addEventListener('change',t);t();})();
+		(function(){var p=document.getElementById('sal-provider');function t(){document.querySelectorAll('.sal-openai-only').forEach(function(r){r.style.display=p.value==='openai'?'':'none';});document.querySelectorAll('.sal-anthropic-only').forEach(function(r){r.style.display=p.value==='anthropic'?'':'none';});}p.addEventListener('change',t);t();})();
 		</script>
 		<?php
 	}
@@ -381,7 +390,7 @@ final class SAL_AI {
 			</p>
 			<p>
 				<label><input type="checkbox" id="sal-research" <?php checked( self::search_supported( $s ) ); ?> <?php disabled( ! self::search_supported( $s ) ); ?>> <strong>Riset internet dulu</strong> sebelum menulis (cek spesifikasi, harga, review, dan pesaing)</label>
-				<?php if ( ! self::search_supported( $s ) ) : ?><br><span class="description">Penyedia atau Base URL yang kamu pakai tidak mendukung riset internet. Pakai Claude, OpenAI resmi, atau Gemini.</span><?php endif; ?>
+				<?php if ( ! self::search_supported( $s ) ) : ?><br><span class="description">Penyedia atau Base URL yang kamu pakai tidak mendukung riset internet (router seperti Classai tidak meneruskan pencarian web). Pakai API resmi Claude/OpenAI, atau Gemini.</span><?php endif; ?>
 				<br><label><input type="checkbox" id="sal-thumb" checked> Pasang gambar utama listing sebagai <strong>featured image</strong></label>
 			</p>
 			<p class="description">Produk dengan tanda <span class="sal-badge">✔ data listing</span> sudah punya deskripsi, spesifikasi, dan gambar. Lengkapi produk lain lewat menu <a href="<?php echo esc_url( admin_url( 'admin.php?page=shopee-auto-linker-details' ) ); ?>">Detail Produk</a>.</p>
@@ -868,7 +877,23 @@ final class SAL_AI {
 		if ( 'openai' === $s['provider'] ) {
 			return false !== strpos( (string) $s['base_url'], 'api.openai.com' ) || '' === (string) $s['base_url'];
 		}
+		if ( 'anthropic' === $s['provider'] ) {
+			return '' === (string) ( $s['claude_base'] ?? '' ); // router (mis. Classai) belum tentu meneruskan web_search
+		}
 		return true;
+	}
+
+	/** Base URL router Claude: tanpa /v1 atau /v1/messages di ujung; alamat resmi Anthropic = kosong. */
+	public static function clean_claude_base( $u ) {
+		$u = trim( esc_url_raw( trim( (string) $u ), array( 'https' ) ) );
+		$u = preg_replace( '#/(v1/messages|v1)?/*$#i', '', $u );
+		return ( '' === $u || false !== stripos( $u, 'api.anthropic.com' ) ) ? '' : $u;
+	}
+
+	/** Alamat endpoint Messages: API resmi Anthropic atau router (mis. Classai). */
+	public static function claude_endpoint( array $s ) {
+		$b = (string) ( $s['claude_base'] ?? '' );
+		return '' === $b ? 'https://api.anthropic.com/v1/messages' : $b . '/v1/messages';
 	}
 
 	private static function http( $url, array $headers, array $body ) {
@@ -984,6 +1009,9 @@ final class SAL_AI {
 			}
 		} else { // anthropic
 			$headers  = array( 'x-api-key' => $s['api_key'], 'anthropic-version' => self::VERSION_ANTHROPIC );
+			if ( '' !== (string) ( $s['claude_base'] ?? '' ) ) {
+				$headers['Authorization'] = 'Bearer ' . $s['api_key']; // sebagian router membaca kunci dari sini
+			}
 			$messages = array( array( 'role' => 'user', 'content' => $prompt ) );
 			$body     = array( 'model' => $model, 'max_tokens' => $max_tokens, 'messages' => $messages );
 			if ( $search ) {
@@ -991,7 +1019,7 @@ final class SAL_AI {
 			}
 			$json = null;
 			for ( $round = 0; $round < 4; $round++ ) {
-				$json = self::http( 'https://api.anthropic.com/v1/messages', $headers, $body );
+				$json = self::http( self::claude_endpoint( $s ), $headers, $body );
 				if ( is_wp_error( $json ) ) {
 					return $json;
 				}

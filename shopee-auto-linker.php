@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Shopee Auto Affiliate Linker
  * Description:       Otomatis menautkan nama produk di artikel ke link affiliate Shopee, plus generator artikel AI, pelacakan klik, dan saran produk. Bisa diatur per website (gadget, Jepang, K-Pop, dll.).
- * Version:           1.12.1
+ * Version:           1.13.0
  * Requires PHP:      7.4
  * Author:            GwiGwi
  * License:           GPL-2.0-or-later
